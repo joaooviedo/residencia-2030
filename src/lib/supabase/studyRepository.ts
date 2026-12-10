@@ -1,9 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Card } from "ts-fsrs";
-import {
-  INITIAL_QUESTIONS,
-  SEED_FLASHCARDS_BASE,
-} from "@/data/seed";
+import { INITIAL_QUESTIONS, SEED_FLASHCARDS_BASE } from "@/data/seed";
 import {
   createNewFsrsCard,
   deserializeFsrsCard,
@@ -17,12 +14,23 @@ import {
   type NewFlashcardInput,
   type NewQuestionInput,
   type Question,
+  type QuestionAttempt,
   type QuestionOptions,
+  type Topic,
 } from "@/types/study";
+
+interface TopicRow {
+  id: string;
+  grande_area: string;
+  especialidade: string;
+  nome: string;
+}
 
 interface QuestionRow {
   id: string;
   grande_area: string;
+  especialidade: string | null;
+  topic_id: string | null;
   subtema: string | null;
   banca: string | null;
   ano: number | null;
@@ -31,6 +39,7 @@ interface QuestionRow {
   correta_index: number;
   explicacao: string | null;
   tag: string;
+  tags_extras: unknown;
   created_by: string | null;
   created_at: string;
 }
@@ -64,6 +73,9 @@ interface QuestionAttemptRow {
   created_at: string;
 }
 
+const QUESTION_SELECT_COLUMNS =
+  "id, grande_area, especialidade, topic_id, subtema, banca, ano, enunciado, alternativas, correta_index, explicacao, tag, tags_extras, created_by, created_at";
+
 function normalizeArea(value: string): GrandeArea {
   return (GRANDE_AREAS as readonly string[]).includes(value)
     ? (value as GrandeArea)
@@ -82,15 +94,32 @@ function normalizeOptions(raw: unknown): QuestionOptions {
   if (list.length >= 5) {
     return [list[0], list[1], list[2], list[3], list[4]];
   }
-  return [
-    list[0] ?? "",
-    list[1] ?? "",
-    list[2] ?? "",
-    list[3] ?? "",
-  ];
+  return [list[0] ?? "", list[1] ?? "", list[2] ?? "", list[3] ?? ""];
 }
 
-function mapQuestionRow(row: QuestionRow): Question {
+function normalizeExtraTags(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const cleaned = raw
+    .map((item) => String(item).trim())
+    .filter((item) => item.length > 0);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+function mapTopicRow(row: TopicRow): Topic {
+  return {
+    id: row.id,
+    area: normalizeArea(row.grande_area),
+    specialty: row.especialidade.trim(),
+    name: row.nome.trim(),
+  };
+}
+
+function mapQuestionRow(
+  row: QuestionRow,
+  topicsById?: Map<string, Topic>
+): Question {
+  const linkedTopic = row.topic_id ? topicsById?.get(row.topic_id) : undefined;
+
   return {
     id: row.id,
     area: normalizeArea(row.grande_area),
@@ -101,7 +130,10 @@ function mapQuestionRow(row: QuestionRow): Question {
     explanation: row.explicacao ?? undefined,
     banca: row.banca ?? undefined,
     ano: row.ano ?? undefined,
-    subtema: row.subtema ?? undefined,
+    specialty: row.especialidade ?? linkedTopic?.specialty ?? undefined,
+    topicId: row.topic_id ?? undefined,
+    subtema: row.subtema ?? linkedTopic?.name ?? undefined,
+    extraTags: normalizeExtraTags(row.tags_extras),
     createdAt: row.created_at,
   };
 }
@@ -131,23 +163,40 @@ function mapFlashcardRow(
   };
 }
 
+function mapAttemptRow(row: QuestionAttemptRow): QuestionAttempt {
+  return {
+    id: row.id,
+    questionId: row.question_id,
+    selectedIndex: row.selected_index,
+    isCorrect: row.is_correct,
+    createdAt: row.created_at,
+  };
+}
+
 export interface LoadedStudyData {
+  topics: Topic[];
   questions: Question[];
   flashcards: Flashcard[];
   answers: Record<string, number>;
+  attempts: QuestionAttempt[];
+  flashcardActivityDates: string[];
 }
 
 export async function fetchStudyData(
   supabase: SupabaseClient,
   userId: string
 ): Promise<LoadedStudyData> {
-  const [questionsRes, flashcardsRes, progressRes, attemptsRes] =
+  const [topicsRes, questionsRes, flashcardsRes, progressRes, attemptsRes] =
     await Promise.all([
       supabase
+        .from("topics")
+        .select("id, grande_area, especialidade, nome")
+        .order("grande_area", { ascending: true })
+        .order("especialidade", { ascending: true })
+        .order("nome", { ascending: true }),
+      supabase
         .from("questions")
-        .select(
-          "id, grande_area, subtema, banca, ano, enunciado, alternativas, correta_index, explicacao, tag, created_by, created_at"
-        )
+        .select(QUESTION_SELECT_COLUMNS)
         .order("created_at", { ascending: false }),
       supabase
         .from("flashcards")
@@ -166,6 +215,9 @@ export async function fetchStudyData(
         .order("created_at", { ascending: false }),
     ]);
 
+  if (topicsRes.error) {
+    throw new Error(`Erro ao carregar tópicos: ${topicsRes.error.message}`);
+  }
   if (questionsRes.error) {
     throw new Error(`Erro ao carregar questões: ${questionsRes.error.message}`);
   }
@@ -185,30 +237,58 @@ export async function fetchStudyData(
     );
   }
 
-  const progressMap = new Map<string, FlashcardProgressRow>();
-  for (const row of (progressRes.data ?? []) as FlashcardProgressRow[]) {
-    progressMap.set(row.flashcard_id, row);
+  const topics = ((topicsRes.data ?? []) as TopicRow[]).map(mapTopicRow);
+  const topicsById = new Map<string, Topic>();
+  for (const topic of topics) {
+    topicsById.set(topic.id, topic);
   }
 
-  const latestAnswers: Record<string, number> = {};
-  for (const attempt of (attemptsRes.data ?? []) as QuestionAttemptRow[]) {
-    // Como a consulta já vem ordenada por created_at desc, o primeiro registro de cada questão é o mais recente
-    if (latestAnswers[attempt.question_id] === undefined) {
-      latestAnswers[attempt.question_id] = attempt.selected_index;
+  const progressMap = new Map<string, FlashcardProgressRow>();
+  const flashcardActivityDates: string[] = [];
+
+  for (const row of (progressRes.data ?? []) as FlashcardProgressRow[]) {
+    progressMap.set(row.flashcard_id, row);
+    if (row.updated_at) {
+      flashcardActivityDates.push(row.updated_at);
+    }
+    if (
+      row.fsrs_card &&
+      typeof row.fsrs_card === "object" &&
+      "last_review" in row.fsrs_card &&
+      typeof (row.fsrs_card as { last_review?: unknown }).last_review ===
+        "string"
+    ) {
+      flashcardActivityDates.push(
+        (row.fsrs_card as { last_review: string }).last_review
+      );
     }
   }
 
-  const questions = ((questionsRes.data ?? []) as QuestionRow[]).map(
-    mapQuestionRow
+  const attempts = ((attemptsRes.data ?? []) as QuestionAttemptRow[]).map(
+    mapAttemptRow
+  );
+
+  const latestAnswers: Record<string, number> = {};
+  for (const attempt of attempts) {
+    if (latestAnswers[attempt.questionId] === undefined) {
+      latestAnswers[attempt.questionId] = attempt.selectedIndex;
+    }
+  }
+
+  const questions = ((questionsRes.data ?? []) as QuestionRow[]).map((row) =>
+    mapQuestionRow(row, topicsById)
   );
   const flashcards = ((flashcardsRes.data ?? []) as FlashcardRow[]).map((row) =>
     mapFlashcardRow(row, progressMap.get(row.id))
   );
 
   return {
+    topics,
     questions,
     flashcards,
     answers: latestAnswers,
+    attempts,
+    flashcardActivityDates,
   };
 }
 
@@ -220,17 +300,25 @@ export async function insertQuestionAttempt(
     selectedIndex: number;
     isCorrect: boolean;
   }
-): Promise<void> {
-  const { error } = await supabase.from("question_attempts").insert({
-    user_id: params.userId,
-    question_id: params.questionId,
-    selected_index: params.selectedIndex,
-    is_correct: params.isCorrect,
-  });
+): Promise<QuestionAttempt> {
+  const { data, error } = await supabase
+    .from("question_attempts")
+    .insert({
+      user_id: params.userId,
+      question_id: params.questionId,
+      selected_index: params.selectedIndex,
+      is_correct: params.isCorrect,
+    })
+    .select("id, user_id, question_id, selected_index, is_correct, created_at")
+    .single();
 
-  if (error) {
-    throw new Error(`Erro ao salvar tentativa: ${error.message}`);
+  if (error || !data) {
+    throw new Error(
+      `Erro ao salvar tentativa: ${error?.message ?? "resposta vazia"}`
+    );
   }
+
+  return mapAttemptRow(data as QuestionAttemptRow);
 }
 
 export async function upsertFlashcardProgress(
@@ -240,8 +328,9 @@ export async function upsertFlashcardProgress(
     flashcardId: string;
     fsrsCard: Card;
   }
-): Promise<void> {
+): Promise<string> {
   const serialized = serializeFsrsCard(params.fsrsCard);
+  const updatedAt = new Date().toISOString();
 
   const { error } = await supabase.from("flashcard_progress").upsert(
     {
@@ -249,7 +338,7 @@ export async function upsertFlashcardProgress(
       flashcard_id: params.flashcardId,
       fsrs_card: serialized,
       due: serialized.due,
-      updated_at: new Date().toISOString(),
+      updated_at: updatedAt,
     },
     { onConflict: "user_id,flashcard_id" }
   );
@@ -257,6 +346,8 @@ export async function upsertFlashcardProgress(
   if (error) {
     throw new Error(`Erro ao salvar revisão FSRS: ${error.message}`);
   }
+
+  return updatedAt;
 }
 
 export async function insertQuestion(
@@ -264,10 +355,16 @@ export async function insertQuestion(
   userId: string,
   input: NewQuestionInput
 ): Promise<Question> {
+  const cleanedExtraTags = (input.extraTags ?? [])
+    .map((tag) => tag.trim())
+    .filter((tag) => tag.length > 0);
+
   const { data, error } = await supabase
     .from("questions")
     .insert({
       grande_area: input.area,
+      especialidade: input.specialty?.trim() || null,
+      topic_id: input.topicId || null,
       subtema: input.subtema?.trim() || null,
       banca: input.banca?.trim() || null,
       ano: input.ano ?? null,
@@ -276,11 +373,10 @@ export async function insertQuestion(
       correta_index: input.correctIndex,
       explicacao: input.explanation?.trim() || null,
       tag: input.tag,
+      tags_extras: cleanedExtraTags.length > 0 ? cleanedExtraTags : [],
       created_by: userId,
     })
-    .select(
-      "id, grande_area, subtema, banca, ano, enunciado, alternativas, correta_index, explicacao, tag, created_by, created_at"
-    )
+    .select(QUESTION_SELECT_COLUMNS)
     .single();
 
   if (error || !data) {
@@ -325,11 +421,13 @@ export async function seedInitialStudyData(
   supabase: SupabaseClient,
   userId: string
 ): Promise<{ insertedQuestions: number; insertedFlashcards: number }> {
-  const [{ count: existingQuestions, error: qCountErr }, { count: existingFlashcards, error: fCountErr }] =
-    await Promise.all([
-      supabase.from("questions").select("id", { count: "exact", head: true }),
-      supabase.from("flashcards").select("id", { count: "exact", head: true }),
-    ]);
+  const [
+    { count: existingQuestions, error: qCountErr },
+    { count: existingFlashcards, error: fCountErr },
+  ] = await Promise.all([
+    supabase.from("questions").select("id", { count: "exact", head: true }),
+    supabase.from("flashcards").select("id", { count: "exact", head: true }),
+  ]);
 
   if (qCountErr) {
     throw new Error(`Erro ao verificar questões: ${qCountErr.message}`);
@@ -345,6 +443,8 @@ export async function seedInitialStudyData(
   if ((existingQuestions ?? 0) === 0) {
     const questionRowsToInsert = INITIAL_QUESTIONS.map((q) => ({
       grande_area: q.area,
+      especialidade: q.specialty ?? null,
+      topic_id: q.topicId ?? null,
       subtema: q.subtema ?? null,
       banca: q.banca ?? null,
       ano: q.ano ?? null,
@@ -353,6 +453,7 @@ export async function seedInitialStudyData(
       correta_index: q.correctIndex,
       explicacao: q.explanation ?? null,
       tag: q.tag,
+      tags_extras: q.extraTags ?? [],
       created_by: userId,
     }));
 

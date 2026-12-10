@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -25,8 +25,10 @@ import {
 
 type EntryMode = "question" | "flashcard";
 
+const CUSTOM_TOPIC_VALUE = "__custom__";
+
 export function QuickAddForm() {
-  const { questions, addQuestion, addFlashcard } = useStudyStore();
+  const { topics, questions, addQuestion, addFlashcard } = useStudyStore();
 
   const [mode, setMode] = useState<EntryMode>("question");
   const [area, setArea] = useState<GrandeArea>("Clínica Médica");
@@ -35,7 +37,10 @@ export function QuickAddForm() {
   // Question fields
   const [banca, setBanca] = useState("");
   const [ano, setAno] = useState("");
-  const [subtema, setSubtema] = useState("");
+  const [selectedSpecialty, setSelectedSpecialty] = useState("");
+  const [selectedTopicId, setSelectedTopicId] = useState("");
+  const [manualSubtema, setManualSubtema] = useState("");
+  const [extraTagsInput, setExtraTagsInput] = useState("");
   const [statement, setStatement] = useState("");
   const [options, setOptions] = useState<string[]>(["", "", "", ""]);
   const [correctIndex, setCorrectIndex] = useState<number>(0);
@@ -56,6 +61,48 @@ export function QuickAddForm() {
   } | null>(null);
 
   const hasFifthOption = options.length === 5;
+
+  // Cascading topics for the selected Grande Área
+  const areaTopics = useMemo(
+    () => topics.filter((topic) => topic.area === area),
+    [topics, area]
+  );
+
+  const availableSpecialties = useMemo(() => {
+    const set = new Set<string>();
+    for (const topic of areaTopics) {
+      if (topic.specialty) set.add(topic.specialty);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [areaTopics]);
+
+  const filteredTopics = useMemo(() => {
+    if (!selectedSpecialty) return areaTopics;
+    return areaTopics.filter((topic) => topic.specialty === selectedSpecialty);
+  }, [areaTopics, selectedSpecialty]);
+
+  const handleAreaSelect = (nextArea: GrandeArea) => {
+    setArea(nextArea);
+    setSelectedSpecialty("");
+    setSelectedTopicId("");
+    setManualSubtema("");
+  };
+
+  const handleSpecialtyChange = (nextSpecialty: string) => {
+    setSelectedSpecialty(nextSpecialty);
+    setSelectedTopicId("");
+  };
+
+  const handleTopicChange = (nextTopicId: string) => {
+    setSelectedTopicId(nextTopicId);
+    if (nextTopicId && nextTopicId !== CUSTOM_TOPIC_VALUE) {
+      const matched = areaTopics.find((t) => t.id === nextTopicId);
+      if (matched && !selectedSpecialty) {
+        setSelectedSpecialty(matched.specialty);
+      }
+      setManualSubtema("");
+    }
+  };
 
   const toggleFifthOption = () => {
     setError(null);
@@ -106,6 +153,21 @@ export function QuickAddForm() {
         parsedYear = numericYear;
       }
 
+      const matchedTopic =
+        selectedTopicId && selectedTopicId !== CUSTOM_TOPIC_VALUE
+          ? areaTopics.find((t) => t.id === selectedTopicId)
+          : undefined;
+
+      const resolvedSpecialty =
+        matchedTopic?.specialty || selectedSpecialty.trim() || undefined;
+      const resolvedSubtema =
+        matchedTopic?.name || manualSubtema.trim() || undefined;
+
+      const parsedExtraTags = extraTagsInput
+        .split(",")
+        .map((item) => item.trim().replace(/^#/, ""))
+        .filter((item) => item.length > 0);
+
       setIsSubmitting(true);
       try {
         await addQuestion({
@@ -117,7 +179,10 @@ export function QuickAddForm() {
           explanation: explanation.trim() || undefined,
           banca: banca.trim() || undefined,
           ano: parsedYear,
-          subtema: subtema.trim() || undefined,
+          specialty: resolvedSpecialty,
+          topicId: matchedTopic?.id,
+          subtema: resolvedSubtema,
+          extraTags: parsedExtraTags.length > 0 ? parsedExtraTags : undefined,
         });
 
         setStatement("");
@@ -126,7 +191,10 @@ export function QuickAddForm() {
         setExplanation("");
         setBanca("");
         setAno("");
-        setSubtema("");
+        setSelectedSpecialty("");
+        setSelectedTopicId("");
+        setManualSubtema("");
+        setExtraTagsInput("");
         setSavedFeedback({ type: "question", area, tag });
       } catch (err) {
         setError(
@@ -170,6 +238,9 @@ export function QuickAddForm() {
       setIsSubmitting(false);
     }
   };
+
+  const showManualSubtemaInput =
+    areaTopics.length === 0 || selectedTopicId === CUSTOM_TOPIC_VALUE;
 
   return (
     <section className="mx-auto max-w-2xl space-y-6">
@@ -283,7 +354,7 @@ export function QuickAddForm() {
                   key={item}
                   id={`select-area-${item.toLowerCase().replace(/\s+/g, "-")}`}
                   type="button"
-                  onClick={() => setArea(item)}
+                  onClick={() => handleAreaSelect(item)}
                   className={`cursor-pointer rounded-full border px-3.5 py-2 text-sm font-medium transition-all ${
                     active
                       ? "border-teal-700 bg-teal-700 text-white shadow-2xs"
@@ -351,7 +422,62 @@ export function QuickAddForm() {
         {/* 3. Specific Mode Fields */}
         {mode === "question" ? (
           <div className="space-y-5">
-            {/* Optional Metadata: Banca, Ano, Subtema */}
+            {/* Cascading Taxonomy: Especialidade -> Subtema (public.topics) */}
+            {areaTopics.length > 0 && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="select-specialty"
+                    className="block text-xs font-medium text-slate-600"
+                  >
+                    Especialidade{" "}
+                    <span className="text-slate-400">(opcional)</span>
+                  </label>
+                  <select
+                    id="select-specialty"
+                    value={selectedSpecialty}
+                    onChange={(e) => handleSpecialtyChange(e.target.value)}
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15 focus:outline-none"
+                  >
+                    <option value="">Todas de {area}</option>
+                    {availableSpecialties.map((spec) => (
+                      <option key={spec} value={spec}>
+                        {spec}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="select-topic"
+                    className="block text-xs font-medium text-slate-600"
+                  >
+                    Subtema <span className="text-slate-400">(taxonomia)</span>
+                  </label>
+                  <select
+                    id="select-topic"
+                    value={selectedTopicId}
+                    onChange={(e) => handleTopicChange(e.target.value)}
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15 focus:outline-none"
+                  >
+                    <option value="">Selecionar subtema...</option>
+                    {filteredTopics.map((topic) => (
+                      <option key={topic.id} value={topic.id}>
+                        {selectedSpecialty
+                          ? topic.name
+                          : `${topic.specialty} · ${topic.name}`}
+                      </option>
+                    ))}
+                    <option value={CUSTOM_TOPIC_VALUE}>
+                      Outro (digitar manualmente)
+                    </option>
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {/* Metadata row: Banca, Ano, optional Manual Subtema / Tags extras */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label
@@ -392,21 +518,41 @@ export function QuickAddForm() {
 
               <div>
                 <label
-                  htmlFor="input-subtema"
+                  htmlFor="input-extra-tags"
                   className="block text-xs font-medium text-slate-600"
                 >
-                  Subtema <span className="text-slate-400">(opcional)</span>
+                  Tags extras <span className="text-slate-400">(opcional)</span>
                 </label>
                 <input
-                  id="input-subtema"
+                  id="input-extra-tags"
                   type="text"
-                  value={subtema}
-                  onChange={(e) => setSubtema(e.target.value)}
-                  placeholder="Ex.: Cardiologia"
+                  value={extraTagsInput}
+                  onChange={(e) => setExtraTagsInput(e.target.value)}
+                  placeholder="Ex.: ECG, urgência"
                   className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15 focus:outline-none"
                 />
               </div>
             </div>
+
+            {showManualSubtemaInput && (
+              <div>
+                <label
+                  htmlFor="input-subtema"
+                  className="block text-xs font-medium text-slate-600"
+                >
+                  Subtema manual{" "}
+                  <span className="text-slate-400">(opcional)</span>
+                </label>
+                <input
+                  id="input-subtema"
+                  type="text"
+                  value={manualSubtema}
+                  onChange={(e) => setManualSubtema(e.target.value)}
+                  placeholder="Ex.: Insuficiência Cardíaca"
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15 focus:outline-none"
+                />
+              </div>
+            )}
 
             {/* Enunciado */}
             <div>

@@ -33,6 +33,8 @@ import type {
   NewFlashcardInput,
   NewQuestionInput,
   Question,
+  QuestionAttempt,
+  Topic,
 } from "@/types/study";
 
 interface StudyStoreValue {
@@ -40,9 +42,12 @@ interface StudyStoreValue {
   isLoading: boolean;
   isSeeding: boolean;
   error: string | null;
+  topics: Topic[];
   questions: Question[];
   answers: Record<string, number>;
+  attempts: QuestionAttempt[];
   flashcards: Flashcard[];
+  flashcardActivityDates: string[];
   referenceNow: Date;
   dueFlashcardsCount: number;
   sessionReviewsCount: number;
@@ -68,9 +73,14 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
   const [isSeeding, setIsSeeding] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [topics, setTopics] = useState<Topic[]>([]);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [answers, setAnswers] = useState<Record<string, number>>({});
+  const [attempts, setAttempts] = useState<QuestionAttempt[]>([]);
   const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
+  const [flashcardActivityDates, setFlashcardActivityDates] = useState<
+    string[]
+  >([]);
   const [referenceNow, setReferenceNow] = useState<Date>(SEED_BASE_DATE);
   const [sessionReviewsCount, setSessionReviewsCount] = useState(0);
   const [lastReview, setLastReview] = useState<LastReviewSummary | null>(null);
@@ -78,9 +88,12 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
   const loadForUser = useCallback(
     async (activeUser: User | null) => {
       if (!activeUser) {
+        setTopics([]);
         setQuestions([]);
         setFlashcards([]);
         setAnswers({});
+        setAttempts([]);
+        setFlashcardActivityDates([]);
         setLastReview(null);
         setSessionReviewsCount(0);
         setError(null);
@@ -92,9 +105,12 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
       setError(null);
       try {
         const data = await fetchStudyData(supabase, activeUser.id);
+        setTopics(data.topics);
         setQuestions(data.questions);
         setFlashcards(data.flashcards);
         setAnswers(data.answers);
+        setAttempts(data.attempts);
+        setFlashcardActivityDates(data.flashcardActivityDates);
         setReferenceNow(new Date());
       } catch (err) {
         const message =
@@ -157,9 +173,12 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     await supabase.auth.signOut();
     setUser(null);
+    setTopics([]);
     setQuestions([]);
     setFlashcards([]);
     setAnswers({});
+    setAttempts([]);
+    setFlashcardActivityDates([]);
     setLastReview(null);
     setSessionReviewsCount(0);
     setError(null);
@@ -177,6 +196,16 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
       if (!question) return;
 
       const isCorrect = selectedIndex === question.correctIndex;
+      const optimisticId = `optimistic-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const optimisticAttempt: QuestionAttempt = {
+        id: optimisticId,
+        questionId,
+        selectedIndex,
+        isCorrect,
+        createdAt: new Date().toISOString(),
+      };
+
+      setAttempts((prev) => [optimisticAttempt, ...prev]);
       setError(null);
 
       void insertQuestionAttempt(supabase, {
@@ -184,13 +213,22 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
         questionId,
         selectedIndex,
         isCorrect,
-      }).catch((err: unknown) => {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Erro ao registrar resposta no banco."
-        );
-      });
+      })
+        .then((savedAttempt) => {
+          setAttempts((prev) =>
+            prev.map((item) => (item.id === optimisticId ? savedAttempt : item))
+          );
+        })
+        .catch((err: unknown) => {
+          setAttempts((prev) =>
+            prev.filter((item) => item.id !== optimisticId)
+          );
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Erro ao registrar resposta no banco."
+          );
+        });
     },
     [questions, supabase, user]
   );
@@ -209,6 +247,7 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
       if (!target) return;
 
       const now = new Date();
+      const nowIso = now.toISOString();
       const { card: updatedFsrsCard } = applyFsrsReview(
         target.fsrsCard,
         grade,
@@ -225,6 +264,8 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
             : card
         )
       );
+
+      setFlashcardActivityDates((prev) => [nowIso, ...prev]);
 
       setLastReview({
         cardId,
@@ -317,9 +358,12 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
       isLoading,
       isSeeding,
       error,
+      topics,
       questions,
       answers,
+      attempts,
       flashcards,
+      flashcardActivityDates,
       referenceNow,
       dueFlashcardsCount,
       sessionReviewsCount,
@@ -339,9 +383,12 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
       isLoading,
       isSeeding,
       error,
+      topics,
       questions,
       answers,
+      attempts,
       flashcards,
+      flashcardActivityDates,
       referenceNow,
       dueFlashcardsCount,
       sessionReviewsCount,

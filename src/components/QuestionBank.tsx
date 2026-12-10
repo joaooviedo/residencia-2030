@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   BookOpen,
@@ -10,23 +11,60 @@ import {
   Loader2,
   Plus,
   RotateCcw,
+  SlidersHorizontal,
+  Target,
+  X,
   XCircle,
 } from "lucide-react";
 import { AreaBadge, TagBadge } from "@/components/Badges";
 import { useStudyStore } from "@/context/StudyStoreContext";
+import { getNeverCorrectQuestionIds } from "@/lib/analytics";
 import {
   GRANDE_AREAS,
   OPTION_LETTERS,
   type GrandeArea,
+  type KnowledgeTag,
   type Question,
 } from "@/types/study";
 
 type AreaFilter = "Todas" | GrandeArea;
+type TagFilter = "todas" | KnowledgeTag;
+
+function parseAreaParam(raw: string | null): AreaFilter {
+  if (raw && (GRANDE_AREAS as readonly string[]).includes(raw)) {
+    return raw as GrandeArea;
+  }
+  return "Todas";
+}
+
+function parseTagParam(raw: string | null): TagFilter {
+  if (raw === "perene" || raw === "volatil") return raw;
+  return "todas";
+}
+
+function parseLimitParam(raw: string | null): number | null {
+  if (!raw) return null;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
 
 export function QuestionBank() {
+  const searchParams = useSearchParams();
+  const paramsKey = searchParams.toString();
+
+  // Remount inner state cleanly whenever URL query params change (e.g. clicking a drill link from /estatisticas)
+  return <QuestionBankContent key={paramsKey} />;
+}
+
+function QuestionBankContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+
   const {
+    topics,
     questions,
     answers,
+    attempts,
     isLoading,
     isSeeding,
     error,
@@ -35,7 +73,98 @@ export function QuestionBank() {
     answerQuestion,
     resetQuestionAnswer,
   } = useStudyStore();
-  const [selectedArea, setSelectedArea] = useState<AreaFilter>("Todas");
+
+  const initialArea = parseAreaParam(searchParams.get("area"));
+  const initialBanca = searchParams.get("banca")?.trim() || "Todas";
+  const initialSpecialty =
+    searchParams.get("especialidade")?.trim() || "Todas";
+  const initialTopicId = searchParams.get("topicId")?.trim() || "";
+  const initialTopicIds = (searchParams.get("topicIds") ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+  const initialSubtemaParam = searchParams.get("subtema")?.trim() || "";
+  const initialTag = parseTagParam(searchParams.get("tag"));
+  const initialNeverCorrect = searchParams.get("mode") === "never_correct";
+  const initialLimit = parseLimitParam(searchParams.get("limit"));
+
+  const [selectedArea, setSelectedArea] = useState<AreaFilter>(initialArea);
+  const [selectedBanca, setSelectedBanca] = useState<string>(initialBanca);
+  const [selectedSpecialty, setSelectedSpecialty] =
+    useState<string>(initialSpecialty);
+  const [selectedTopicId, setSelectedTopicId] =
+    useState<string>(initialTopicId);
+  const [multiTopicIds, setMultiTopicIds] =
+    useState<string[]>(initialTopicIds);
+  const [subtemaFilter, setSubtemaFilter] =
+    useState<string>(initialSubtemaParam);
+  const [selectedTag, setSelectedTag] = useState<TagFilter>(initialTag);
+  const [onlyNeverCorrect, setOnlyNeverCorrect] =
+    useState<boolean>(initialNeverCorrect);
+  const [limit, setLimit] = useState<number | null>(initialLimit);
+
+  const hasInitialAdvancedParams =
+    initialBanca !== "Todas" ||
+    initialSpecialty !== "Todas" ||
+    Boolean(initialTopicId) ||
+    initialTopicIds.length > 0 ||
+    Boolean(initialSubtemaParam) ||
+    initialTag !== "todas";
+
+  const [showFilters, setShowFilters] = useState<boolean>(
+    hasInitialAdvancedParams
+  );
+
+  // Track IDs answered *during* this visit so answering a question in "never_correct" mode doesn't make it vanish immediately before the user reads the feedback!
+  const [answeredInViewIds, setAnsweredInViewIds] = useState<Set<string>>(
+    () => new Set()
+  );
+
+  const topicsById = useMemo(
+    () => new Map(topics.map((topic) => [topic.id, topic])),
+    [topics]
+  );
+
+  const neverCorrectIds = useMemo(
+    () => getNeverCorrectQuestionIds(questions, attempts),
+    [questions, attempts]
+  );
+
+  const availableBancas = useMemo(() => {
+    const set = new Set<string>();
+    for (const q of questions) {
+      if (q.banca?.trim()) set.add(q.banca.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [questions]);
+
+  const availableSpecialties = useMemo(() => {
+    const set = new Set<string>();
+    for (const t of topics) {
+      if (selectedArea === "Todas" || t.area === selectedArea) {
+        if (t.specialty) set.add(t.specialty);
+      }
+    }
+    for (const q of questions) {
+      if (selectedArea === "Todas" || q.area === selectedArea) {
+        if (q.specialty?.trim()) set.add(q.specialty.trim());
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [topics, questions, selectedArea]);
+
+  const availableTopics = useMemo(() => {
+    return topics.filter((topic) => {
+      if (selectedArea !== "Todas" && topic.area !== selectedArea) return false;
+      if (
+        selectedSpecialty !== "Todas" &&
+        topic.specialty !== selectedSpecialty
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [topics, selectedArea, selectedSpecialty]);
 
   const areaCounts = useMemo(() => {
     const counts: Record<AreaFilter, number> = {
@@ -52,15 +181,102 @@ export function QuestionBank() {
     return counts;
   }, [questions]);
 
-  const filteredQuestions = useMemo(() => {
-    if (selectedArea === "Todas") return questions;
-    return questions.filter((q) => q.area === selectedArea);
-  }, [questions, selectedArea]);
+  const matchingQuestions = useMemo(() => {
+    const multiTopicSet =
+      multiTopicIds.length > 0 ? new Set(multiTopicIds) : null;
+
+    return questions.filter((q) => {
+      if (selectedArea !== "Todas" && q.area !== selectedArea) return false;
+
+      if (selectedBanca !== "Todas") {
+        if ((q.banca?.trim() ?? "") !== selectedBanca) return false;
+      }
+
+      if (selectedSpecialty !== "Todas") {
+        const qSpec =
+          q.specialty?.trim() ||
+          (q.topicId ? topicsById.get(q.topicId)?.specialty : "") ||
+          "";
+        if (qSpec !== selectedSpecialty) return false;
+      }
+
+      if (selectedTopicId) {
+        if (q.topicId !== selectedTopicId) return false;
+      } else if (multiTopicSet) {
+        if (!q.topicId || !multiTopicSet.has(q.topicId)) return false;
+      }
+
+      if (subtemaFilter) {
+        const qSubtema =
+          (q.topicId ? topicsById.get(q.topicId)?.name : undefined) ||
+          q.subtema?.trim() ||
+          "";
+        if (qSubtema.toLowerCase() !== subtemaFilter.toLowerCase()) {
+          return false;
+        }
+      }
+
+      if (selectedTag !== "todas" && q.tag !== selectedTag) return false;
+
+      if (onlyNeverCorrect) {
+        const keepVisible =
+          neverCorrectIds.has(q.id) || answeredInViewIds.has(q.id);
+        if (!keepVisible) return false;
+      }
+
+      return true;
+    });
+  }, [
+    questions,
+    selectedArea,
+    selectedBanca,
+    selectedSpecialty,
+    selectedTopicId,
+    multiTopicIds,
+    subtemaFilter,
+    selectedTag,
+    onlyNeverCorrect,
+    neverCorrectIds,
+    answeredInViewIds,
+    topicsById,
+  ]);
+
+  const displayedQuestions = useMemo(() => {
+    if (limit !== null) {
+      return matchingQuestions.slice(0, limit);
+    }
+    return matchingQuestions;
+  }, [matchingQuestions, limit]);
+
+  const activeAdvancedFilterCount = useMemo(() => {
+    let count = 0;
+    if (selectedBanca !== "Todas") count += 1;
+    if (selectedSpecialty !== "Todas") count += 1;
+    if (selectedTopicId || multiTopicIds.length > 0 || subtemaFilter) count += 1;
+    if (selectedTag !== "todas") count += 1;
+    return count;
+  }, [
+    selectedBanca,
+    selectedSpecialty,
+    selectedTopicId,
+    multiTopicIds.length,
+    subtemaFilter,
+    selectedTag,
+  ]);
+
+  const hasAnyFilterOrDrill =
+    selectedArea !== "Todas" ||
+    activeAdvancedFilterCount > 0 ||
+    onlyNeverCorrect ||
+    limit !== null;
+
+  const isDirectedDrill =
+    limit !== null || multiTopicIds.length > 0 || Boolean(initialSubtemaParam);
 
   const sessionStats = useMemo(() => {
     let answered = 0;
     let correct = 0;
-    for (const q of questions) {
+    for (const q of displayedQuestions) {
       if (answers[q.id] !== undefined) {
         answered += 1;
         if (answers[q.id] === q.correctIndex) {
@@ -70,10 +286,44 @@ export function QuestionBank() {
     }
     const accuracy = answered > 0 ? Math.round((correct / answered) * 100) : 0;
     return { answered, correct, accuracy };
-  }, [questions, answers]);
+  }, [displayedQuestions, answers]);
+
+  const handleSelectOption = (questionId: string, optionIdx: number) => {
+    setAnsweredInViewIds((prev) => {
+      if (prev.has(questionId)) return prev;
+      const next = new Set(prev);
+      next.add(questionId);
+      return next;
+    });
+    answerQuestion(questionId, optionIdx);
+  };
+
+  const handleClearAllFilters = () => {
+    setSelectedArea("Todas");
+    setSelectedBanca("Todas");
+    setSelectedSpecialty("Todas");
+    setSelectedTopicId("");
+    setMultiTopicIds([]);
+    setSubtemaFilter("");
+    setSelectedTag("todas");
+    setOnlyNeverCorrect(false);
+    setLimit(null);
+    setAnsweredInViewIds(new Set());
+    if (searchParams.toString().length > 0) {
+      router.replace("/questoes");
+    }
+  };
+
+  const multiTopicNames = useMemo(
+    () =>
+      multiTopicIds
+        .map((id) => topicsById.get(id)?.name)
+        .filter((name): name is string => Boolean(name)),
+    [multiTopicIds, topicsById]
+  );
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-5">
       {/* Page Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -81,16 +331,16 @@ export function QuestionBank() {
             Banco de Questões
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Filtre por Grande Área e responda com feedback imediato.
+            Filtre por área, banca, subtema ou modo focado com feedback imediato.
           </p>
         </div>
 
-        {/* Session score indicator */}
+        {/* Score indicator for current slice */}
         <div className="flex items-center gap-2 self-start rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs font-medium text-slate-600 shadow-2xs sm:self-auto">
           <span>
             Respondidas:{" "}
             <strong className="font-mono text-slate-900">
-              {sessionStats.answered}/{questions.length}
+              {sessionStats.answered}/{displayedQuestions.length}
             </strong>
           </span>
           {sessionStats.answered > 0 && (
@@ -127,6 +377,45 @@ export function QuestionBank() {
         </div>
       )}
 
+      {/* Directed Drill Banner (when opened via /estatisticas URL params) */}
+      {isDirectedDrill && (
+        <div className="animate-fade-in flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-200 bg-teal-50/75 px-4 py-3 text-sm text-teal-950">
+          <div className="flex items-start gap-2.5">
+            <Target className="mt-0.5 h-4 w-4 shrink-0 text-teal-700" />
+            <div>
+              <p className="font-semibold">
+                Treino direcionado ativo
+                {limit !== null && (
+                  <span className="ml-1.5 font-mono text-xs font-medium text-teal-800">
+                    (até {limit} questões)
+                  </span>
+                )}
+              </p>
+              {multiTopicNames.length > 0 && (
+                <p className="mt-0.5 text-xs text-teal-800">
+                  Temas focados: {multiTopicNames.join(" · ")}
+                </p>
+              )}
+              {subtemaFilter && (
+                <p className="mt-0.5 text-xs text-teal-800">
+                  Subtema: {subtemaFilter}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <button
+            id="btn-clear-drill"
+            type="button"
+            onClick={handleClearAllFilters}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-teal-200 bg-white px-3 py-1.5 text-xs font-semibold text-teal-800 transition-colors hover:bg-teal-100/60"
+          >
+            <X className="h-3.5 w-3.5" />
+            <span>Ver todas</span>
+          </button>
+        </div>
+      )}
+
       {/* Grande Área Filter Bar */}
       <div
         role="tablist"
@@ -142,7 +431,13 @@ export function QuestionBank() {
               type="button"
               role="tab"
               aria-selected={active}
-              onClick={() => setSelectedArea(area)}
+              onClick={() => {
+                setSelectedArea(area);
+                setSelectedSpecialty("Todas");
+                setSelectedTopicId("");
+                setMultiTopicIds([]);
+                setSubtemaFilter("");
+              }}
               className={`inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full border px-3.5 py-2 text-sm font-medium transition-all ${
                 active
                   ? "border-teal-700 bg-teal-700 text-white shadow-xs"
@@ -164,6 +459,179 @@ export function QuestionBank() {
         })}
       </div>
 
+      {/* Quick Action Strip: Never-Correct Mode + Advanced Filters Toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            id="btn-toggle-never-correct"
+            type="button"
+            aria-pressed={onlyNeverCorrect}
+            onClick={() => {
+              setOnlyNeverCorrect((prev) => !prev);
+              setAnsweredInViewIds(new Set());
+            }}
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-all ${
+              onlyNeverCorrect
+                ? "border-teal-600 bg-teal-50 text-teal-800 shadow-2xs"
+                : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900"
+            }`}
+          >
+            <Target className="h-3.5 w-3.5" />
+            <span>Apenas nunca acertadas</span>
+            <span
+              className={`rounded-full px-1.5 py-0.5 font-mono text-[11px] leading-none ${
+                onlyNeverCorrect
+                  ? "bg-teal-700 text-white"
+                  : "bg-slate-100 text-slate-600"
+              }`}
+            >
+              {neverCorrectIds.size}
+            </span>
+          </button>
+
+          <button
+            id="btn-toggle-advanced-filters"
+            type="button"
+            aria-expanded={showFilters}
+            onClick={() => setShowFilters((prev) => !prev)}
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-all ${
+              showFilters || activeAdvancedFilterCount > 0
+                ? "border-slate-300 bg-slate-100 text-slate-900"
+                : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900"
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>Filtros</span>
+            {activeAdvancedFilterCount > 0 && (
+              <span className="rounded-full bg-teal-700 px-1.5 py-0.5 font-mono text-[10px] leading-none text-white">
+                {activeAdvancedFilterCount}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {hasAnyFilterOrDrill && (
+          <button
+            id="btn-reset-all-filters"
+            type="button"
+            onClick={handleClearAllFilters}
+            className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-slate-500 transition-colors hover:text-slate-900"
+          >
+            <X className="h-3.5 w-3.5" />
+            <span>Limpar filtros</span>
+          </button>
+        )}
+      </div>
+
+      {/* Collapsible Advanced Filters Panel */}
+      {showFilters && (
+        <div className="animate-fade-in grid grid-cols-1 gap-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs sm:grid-cols-2 lg:grid-cols-4">
+          {/* Banca */}
+          <div>
+            <label
+              htmlFor="filter-banca"
+              className="block text-[11px] font-semibold tracking-wide text-slate-500 uppercase"
+            >
+              Banca
+            </label>
+            <select
+              id="filter-banca"
+              value={selectedBanca}
+              onChange={(e) => setSelectedBanca(e.target.value)}
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-sm text-slate-800 focus:border-teal-600 focus:bg-white focus:outline-none"
+            >
+              <option value="Todas">Todas as bancas</option>
+              {availableBancas.map((banca) => (
+                <option key={banca} value={banca}>
+                  {banca}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Especialidade */}
+          <div>
+            <label
+              htmlFor="filter-specialty"
+              className="block text-[11px] font-semibold tracking-wide text-slate-500 uppercase"
+            >
+              Especialidade
+            </label>
+            <select
+              id="filter-specialty"
+              value={selectedSpecialty}
+              onChange={(e) => {
+                setSelectedSpecialty(e.target.value);
+                setSelectedTopicId("");
+                setMultiTopicIds([]);
+                setSubtemaFilter("");
+              }}
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-sm text-slate-800 focus:border-teal-600 focus:bg-white focus:outline-none"
+            >
+              <option value="Todas">Todas as especialidades</option>
+              {availableSpecialties.map((spec) => (
+                <option key={spec} value={spec}>
+                  {spec}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Subtema (topic_id) */}
+          <div>
+            <label
+              htmlFor="filter-topic"
+              className="block text-[11px] font-semibold tracking-wide text-slate-500 uppercase"
+            >
+              Subtema
+            </label>
+            <select
+              id="filter-topic"
+              value={selectedTopicId}
+              onChange={(e) => {
+                setSelectedTopicId(e.target.value);
+                setMultiTopicIds([]);
+                setSubtemaFilter("");
+              }}
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-sm text-slate-800 focus:border-teal-600 focus:bg-white focus:outline-none"
+            >
+              <option value="">
+                {multiTopicIds.length > 0
+                  ? `${multiTopicIds.length} temas do treino`
+                  : "Todos os subtemas"}
+              </option>
+              {availableTopics.map((topic) => (
+                <option key={topic.id} value={topic.id}>
+                  {selectedSpecialty !== "Todas"
+                    ? topic.name
+                    : `${topic.specialty} · ${topic.name}`}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Tag (#perene / #volatil) */}
+          <div>
+            <label
+              htmlFor="filter-tag"
+              className="block text-[11px] font-semibold tracking-wide text-slate-500 uppercase"
+            >
+              Estabilidade
+            </label>
+            <select
+              id="filter-tag"
+              value={selectedTag}
+              onChange={(e) => setSelectedTag(e.target.value as TagFilter)}
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-sm text-slate-800 focus:border-teal-600 focus:bg-white focus:outline-none"
+            >
+              <option value="todas">Todas as tags</option>
+              <option value="perene">#perene · Conceito base</option>
+              <option value="volatil">#volatil · Diretriz</option>
+            </select>
+          </div>
+        </div>
+      )}
+
       {/* Questions List */}
       {isLoading ? (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200/90 bg-white p-12 text-center shadow-2xs">
@@ -172,21 +640,21 @@ export function QuestionBank() {
             Carregando questões do Supabase...
           </p>
         </div>
-      ) : filteredQuestions.length === 0 ? (
+      ) : displayedQuestions.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
           <BookOpen className="mx-auto h-8 w-8 text-slate-400" />
           <p className="mt-3 text-base font-medium text-slate-800">
             {questions.length === 0
               ? "O banco de questões ainda está vazio"
-              : `Nenhuma questão cadastrada em ${selectedArea}`}
+              : "Nenhuma questão encontrada para esses filtros"}
           </p>
           <p className="mt-1 text-sm text-slate-500">
             {questions.length === 0
               ? "Cadastre sua primeira questão ou popule o banco com os 10 exemplos iniciais (questões e flashcards)."
-              : "Adicione a primeira questão dessa área pelo Cadastro Rápido."}
+              : "Tente remover algum filtro ou desativar o modo \"Apenas nunca acertadas\"."}
           </p>
           <div className="mt-5 flex flex-col items-center justify-center gap-2.5 sm:flex-row">
-            {questions.length === 0 && (
+            {questions.length === 0 ? (
               <button
                 id="btn-seed-questions"
                 type="button"
@@ -206,6 +674,15 @@ export function QuestionBank() {
                   </>
                 )}
               </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleClearAllFilters}
+                className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 sm:w-auto"
+              >
+                <X className="h-4 w-4" />
+                <span>Limpar filtros</span>
+              </button>
             )}
             <Link
               href="/cadastro"
@@ -218,14 +695,14 @@ export function QuestionBank() {
         </div>
       ) : (
         <div className="space-y-4">
-          {filteredQuestions.map((question, index) => (
+          {displayedQuestions.map((question, index) => (
             <QuestionCard
               key={question.id}
               question={question}
               displayNumber={index + 1}
               selectedOption={answers[question.id]}
               onSelectOption={(optIndex) =>
-                answerQuestion(question.id, optIndex)
+                handleSelectOption(question.id, optIndex)
               }
               onReset={() => resetQuestionAnswer(question.id)}
             />
@@ -255,7 +732,10 @@ function QuestionCard({
   const metaParts = [
     question.banca,
     question.ano ? String(question.ano) : undefined,
-    question.subtema,
+    question.specialty,
+    question.subtema && question.subtema !== question.specialty
+      ? question.subtema
+      : undefined,
   ].filter(Boolean);
 
   return (
@@ -273,7 +753,17 @@ function QuestionCard({
             </span>
           )}
         </div>
-        <TagBadge tag={question.tag} />
+        <div className="flex flex-wrap items-center gap-1.5">
+          {question.extraTags?.map((extra) => (
+            <span
+              key={extra}
+              className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[10px] font-medium text-slate-600"
+            >
+              #{extra}
+            </span>
+          ))}
+          <TagBadge tag={question.tag} />
+        </div>
       </div>
 
       {/* Statement */}

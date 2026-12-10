@@ -16,6 +16,21 @@ export type QuestionOptions =
   | [string, string, string, string]
   | [string, string, string, string, string];
 
+export interface Topic {
+  id: string;
+  area: GrandeArea;
+  specialty: string;
+  name: string;
+}
+
+export interface QuestionAttempt {
+  id: string;
+  questionId: string;
+  selectedIndex: number;
+  isCorrect: boolean;
+  createdAt: string;
+}
+
 export interface Question {
   id: string;
   area: GrandeArea;
@@ -26,7 +41,10 @@ export interface Question {
   explanation?: string;
   banca?: string;
   ano?: number;
+  specialty?: string;
+  topicId?: string;
   subtema?: string;
+  extraTags?: string[];
   createdAt: string;
 }
 
@@ -50,7 +68,10 @@ export interface NewQuestionInput {
   explanation?: string;
   banca?: string;
   ano?: number;
+  specialty?: string;
+  topicId?: string;
   subtema?: string;
+  extraTags?: string[];
 }
 
 export interface NewFlashcardInput {

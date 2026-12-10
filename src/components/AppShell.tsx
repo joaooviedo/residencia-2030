@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  BarChart3,
   BookOpenCheck,
   Layers,
   LogOut,
@@ -16,7 +17,7 @@ interface NavItem {
   id: string;
   href: string;
   label: string;
-  mobileLabel: string;
+  compactLabel: string;
   icon: typeof BookOpenCheck;
   match: (pathname: string) => boolean;
 }
@@ -26,7 +27,7 @@ const NAV_ITEMS: NavItem[] = [
     id: "nav-questoes",
     href: "/questoes",
     label: "Banco de Questões",
-    mobileLabel: "Questões",
+    compactLabel: "Questões",
     icon: BookOpenCheck,
     match: (pathname) => pathname === "/" || pathname.startsWith("/questoes"),
   },
@@ -34,15 +35,23 @@ const NAV_ITEMS: NavItem[] = [
     id: "nav-flashcards",
     href: "/flashcards",
     label: "Flashcards",
-    mobileLabel: "Flashcards",
+    compactLabel: "Flashcards",
     icon: Layers,
     match: (pathname) => pathname.startsWith("/flashcards"),
+  },
+  {
+    id: "nav-estatisticas",
+    href: "/estatisticas",
+    label: "Estatísticas",
+    compactLabel: "Estatísticas",
+    icon: BarChart3,
+    match: (pathname) => pathname.startsWith("/estatisticas"),
   },
   {
     id: "nav-cadastro",
     href: "/cadastro",
     label: "Cadastro Rápido",
-    mobileLabel: "Cadastro",
+    compactLabel: "Cadastro",
     icon: PlusCircle,
     match: (pathname) => pathname.startsWith("/cadastro"),
   },
@@ -73,7 +82,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="flex min-h-dvh flex-col">
       {/* Top Header (full nav on tablet/desktop, compact brand bar on mobile) */}
       <header className="fixed inset-x-0 top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-2 px-4 sm:h-16 sm:gap-3 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-4 sm:h-16 sm:gap-3 sm:px-6">
           <Link
             href="/questoes"
             className="flex shrink-0 items-center gap-2.5 text-slate-900 transition-opacity hover:opacity-85"
@@ -114,7 +123,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                   }`}
                 >
                   <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{item.label}</span>
+                  <span className="lg:hidden">{item.compactLabel}</span>
+                  <span className="hidden lg:inline">{item.label}</span>
                   {isFlashcards && dueFlashcardsCount > 0 && (
                     <span
                       className={`rounded-full px-1.5 py-0.5 font-mono text-[11px] leading-none font-semibold ${
@@ -152,7 +162,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
 
       {/* Main content area with clear top spacing below fixed header and bottom spacing for mobile tab bar */}
-      <main className="mx-auto w-full max-w-4xl flex-1 px-4 pt-20 pb-24 sm:px-6 sm:pt-24 md:pb-12">
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 pt-20 pb-24 sm:px-6 sm:pt-24 md:pb-12">
         {children}
       </main>
 
@@ -161,7 +171,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         aria-label="Navegação móvel"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200/90 bg-white/95 backdrop-blur-md md:hidden"
       >
-        <div className="mx-auto grid max-w-md grid-cols-3 px-2 py-1.5">
+        <div className="mx-auto grid max-w-lg grid-cols-4 px-1.5 py-1.5">
           {NAV_ITEMS.map((item) => {
             const active = item.match(pathname);
             const Icon = item.icon;
@@ -173,7 +183,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 id={`${item.id}-mobile`}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className={`relative flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-xs font-medium transition-colors ${
+                className={`relative flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-[11px] font-medium transition-colors ${
                   active
                     ? "bg-teal-50/80 text-teal-800"
                     : "text-slate-500 active:bg-slate-100"
@@ -187,7 +197,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     </span>
                   )}
                 </span>
-                <span>{item.mobileLabel}</span>
+                <span className="truncate">{item.compactLabel}</span>
               </Link>
             );
           })}

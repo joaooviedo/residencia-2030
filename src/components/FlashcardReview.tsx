@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  AlertCircle,
   CheckCircle2,
+  Database,
   Eye,
   Link2,
+  Loader2,
   Plus,
   RefreshCw,
-  RotateCcw,
   Sparkles,
 } from "lucide-react";
 import type { Grade } from "ts-fsrs";
@@ -58,12 +60,16 @@ export function FlashcardReview() {
   const {
     flashcards,
     questions,
+    isLoading,
+    isSeeding,
+    error,
     referenceNow,
     sessionReviewsCount,
     lastReview,
     syncClock,
+    refreshData,
+    seedSampleData,
     reviewFlashcard,
-    resetFlashcardQueue,
   } = useStudyStore();
 
   const [selectedArea, setSelectedArea] = useState<AreaFilter>("Todas");
@@ -129,11 +135,6 @@ export function FlashcardReview() {
     },
     [currentCard, reviewFlashcard]
   );
-
-  const handleResetDeck = () => {
-    resetFlashcardQueue();
-    setRevealedCardId(null);
-  };
 
   // Keyboard shortcuts (Space to reveal, 1-4 to grade)
   useEffect(() => {
@@ -242,9 +243,36 @@ export function FlashcardReview() {
         })}
       </div>
 
+      {/* Sync Error Banner */}
+      {error && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900"
+        >
+          <span className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+            <span>{error}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => void refreshData()}
+            className="cursor-pointer rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-medium text-rose-800 hover:bg-rose-50"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      )}
+
       {/* Main Review Stage */}
       <div className="mx-auto max-w-2xl space-y-4">
-        {currentCard ? (
+        {isLoading ? (
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200/90 bg-white px-6 py-14 text-center shadow-2xs">
+            <Loader2 className="h-6 w-6 animate-spin text-teal-700" />
+            <p className="mt-3 text-sm font-medium text-slate-600">
+              Carregando fila de flashcards...
+            </p>
+          </div>
+        ) : currentCard ? (
           <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
             {/* Card top metadata bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-5 py-3.5 sm:px-6">
@@ -357,6 +385,46 @@ export function FlashcardReview() {
               )}
             </div>
           </div>
+        ) : flashcards.length === 0 ? (
+          /* Empty Database State */
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
+            <Database className="mx-auto h-8 w-8 text-slate-400" />
+            <h2 className="mt-4 text-xl font-semibold text-slate-900">
+              Nenhum flashcard cadastrado ainda
+            </h2>
+            <p className="mx-auto mt-1.5 max-w-md text-sm text-slate-500">
+              Cadastre o primeiro cartão do grupo ou popule o banco com os 10
+              exemplos iniciais de questões e flashcards.
+            </p>
+            <div className="mt-6 flex flex-col items-center justify-center gap-2.5 sm:flex-row">
+              <button
+                id="btn-seed-flashcards"
+                type="button"
+                disabled={isSeeding}
+                onClick={() => void seedSampleData()}
+                className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-sm font-medium text-teal-800 transition-colors hover:bg-teal-100 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+              >
+                {isSeeding ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Populando exemplos...</span>
+                  </>
+                ) : (
+                  <>
+                    <Database className="h-4 w-4" />
+                    <span>Popular com 10 exemplos iniciais</span>
+                  </>
+                )}
+              </button>
+              <Link
+                href="/cadastro"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-teal-800 sm:w-auto"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Cadastrar novo flashcard</span>
+              </Link>
+            </div>
+          </div>
         ) : (
           /* Completed Queue State */
           <div className="rounded-2xl border border-slate-200/90 bg-white px-6 py-12 text-center shadow-2xs">
@@ -372,19 +440,19 @@ export function FlashcardReview() {
               {sessionReviewsCount > 0
                 ? `Você já avaliou ${sessionReviewsCount} ${
                     sessionReviewsCount === 1 ? "cartão" : "cartões"
-                  } nesta sessão. Os próximos vencimentos foram calculados pelo FSRS.`
-                : "Todos os cartões desse filtro já estão agendados para datas futuras."}
+                  } nesta sessão. Seu progresso FSRS está salvo no Supabase.`
+                : "Todos os cartões desse filtro já estão agendados para datas futuras no seu perfil."}
             </p>
 
             <div className="mt-6 flex flex-col items-center justify-center gap-2.5 sm:flex-row">
               <button
-                id="btn-reset-deck"
+                id="btn-refresh-deck"
                 type="button"
-                onClick={handleResetDeck}
+                onClick={() => void refreshData()}
                 className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 sm:w-auto"
               >
-                <RotateCcw className="h-4 w-4" />
-                <span>Revisar baralho novamente</span>
+                <RefreshCw className="h-4 w-4" />
+                <span>Atualizar fila</span>
               </button>
               <Link
                 href="/cadastro"

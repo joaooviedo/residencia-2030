@@ -8,6 +8,7 @@ import {
   Check,
   CheckCircle2,
   Layers,
+  Loader2,
   MinusCircle,
   PlusCircle,
 } from "lucide-react";
@@ -47,6 +48,7 @@ export function QuickAddForm() {
 
   // UI feedback
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [savedFeedback, setSavedFeedback] = useState<{
     type: EntryMode;
     area: GrandeArea;
@@ -71,7 +73,7 @@ export function QuickAddForm() {
     setOptions((prev) => prev.map((item, idx) => (idx === index ? value : item)));
   };
 
-  const handleSubmit = (event: FormEvent) => {
+  const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
     setSavedFeedback(null);
@@ -104,26 +106,37 @@ export function QuickAddForm() {
         parsedYear = numericYear;
       }
 
-      addQuestion({
-        area,
-        tag,
-        statement,
-        options: trimmedOptions as QuestionOptions,
-        correctIndex,
-        explanation: explanation.trim() || undefined,
-        banca: banca.trim() || undefined,
-        ano: parsedYear,
-        subtema: subtema.trim() || undefined,
-      });
+      setIsSubmitting(true);
+      try {
+        await addQuestion({
+          area,
+          tag,
+          statement,
+          options: trimmedOptions as QuestionOptions,
+          correctIndex,
+          explanation: explanation.trim() || undefined,
+          banca: banca.trim() || undefined,
+          ano: parsedYear,
+          subtema: subtema.trim() || undefined,
+        });
 
-      setStatement("");
-      setOptions(hasFifthOption ? ["", "", "", "", ""] : ["", "", "", ""]);
-      setCorrectIndex(0);
-      setExplanation("");
-      setBanca("");
-      setAno("");
-      setSubtema("");
-      setSavedFeedback({ type: "question", area, tag });
+        setStatement("");
+        setOptions(hasFifthOption ? ["", "", "", "", ""] : ["", "", "", ""]);
+        setCorrectIndex(0);
+        setExplanation("");
+        setBanca("");
+        setAno("");
+        setSubtema("");
+        setSavedFeedback({ type: "question", area, tag });
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Não foi possível salvar a questão no Supabase."
+        );
+      } finally {
+        setIsSubmitting(false);
+      }
       return;
     }
 
@@ -133,18 +146,29 @@ export function QuickAddForm() {
       return;
     }
 
-    addFlashcard({
-      area,
-      tag,
-      front,
-      back,
-      sourceQuestionId: sourceQuestionId || undefined,
-    });
+    setIsSubmitting(true);
+    try {
+      await addFlashcard({
+        area,
+        tag,
+        front,
+        back,
+        sourceQuestionId: sourceQuestionId || undefined,
+      });
 
-    setFront("");
-    setBack("");
-    setSourceQuestionId("");
-    setSavedFeedback({ type: "flashcard", area, tag });
+      setFront("");
+      setBack("");
+      setSourceQuestionId("");
+      setSavedFeedback({ type: "flashcard", area, tag });
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível salvar o flashcard no Supabase."
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -155,7 +179,7 @@ export function QuickAddForm() {
           Cadastro Rápido
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          Adicione uma nova questão ou flashcard diretamente na sessão atual.
+          Adicione uma nova questão ou flashcard compartilhado com o grupo.
         </p>
       </div>
 
@@ -581,11 +605,21 @@ export function QuickAddForm() {
         <button
           id="btn-submit-quick-add"
           type="submit"
-          className="flex min-h-[50px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 py-3 text-sm font-semibold text-white shadow-xs transition-all hover:bg-teal-800 active:scale-[0.99]"
+          disabled={isSubmitting}
+          className="flex min-h-[50px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 py-3 text-sm font-semibold text-white shadow-xs transition-all hover:bg-teal-800 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-65"
         >
-          <span>
-            {mode === "question" ? "Salvar questão no banco" : "Salvar flashcard"}
-          </span>
+          {isSubmitting ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>Salvando no banco...</span>
+            </>
+          ) : (
+            <span>
+              {mode === "question"
+                ? "Salvar questão no banco"
+                : "Salvar flashcard"}
+            </span>
+          )}
         </button>
       </form>
     </section>

@@ -9,19 +9,24 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import type { User } from "@supabase/supabase-js";
 import type { Grade } from "ts-fsrs";
-import {
-  INITIAL_QUESTIONS,
-  SEED_BASE_DATE,
-  createInitialFlashcards,
-} from "@/data/seed";
+import { SEED_BASE_DATE } from "@/data/seed";
 import {
   applyFsrsReview,
-  createNewFsrsCard,
   formatIntervalPt,
   getRatingLabel,
   isCardReadyForSession,
 } from "@/lib/fsrs";
+import { createClient } from "@/lib/supabase/client";
+import {
+  fetchStudyData,
+  insertFlashcard,
+  insertQuestion,
+  insertQuestionAttempt,
+  seedInitialStudyData,
+  upsertFlashcardProgress,
+} from "@/lib/supabase/studyRepository";
 import type {
   Flashcard,
   LastReviewSummary,
@@ -31,6 +36,10 @@ import type {
 } from "@/types/study";
 
 interface StudyStoreValue {
+  user: User | null;
+  isLoading: boolean;
+  isSeeding: boolean;
+  error: string | null;
   questions: Question[];
   answers: Record<string, number>;
   flashcards: Flashcard[];
@@ -39,36 +48,122 @@ interface StudyStoreValue {
   sessionReviewsCount: number;
   lastReview: LastReviewSummary | null;
   syncClock: () => void;
+  refreshData: () => Promise<void>;
+  seedSampleData: () => Promise<void>;
+  signOut: () => Promise<void>;
   answerQuestion: (questionId: string, selectedIndex: number) => void;
   resetQuestionAnswer: (questionId: string) => void;
   reviewFlashcard: (cardId: string, grade: Grade) => void;
-  resetFlashcardQueue: () => void;
-  addQuestion: (input: NewQuestionInput) => Question;
-  addFlashcard: (input: NewFlashcardInput) => Flashcard;
+  addQuestion: (input: NewQuestionInput) => Promise<Question>;
+  addFlashcard: (input: NewFlashcardInput) => Promise<Flashcard>;
 }
 
 const StudyStoreContext = createContext<StudyStoreValue | null>(null);
 
 export function StudyStoreProvider({ children }: { children: ReactNode }) {
-  const [questions, setQuestions] = useState<Question[]>(INITIAL_QUESTIONS);
+  const supabase = useMemo(() => createClient(), []);
+
+  const [user, setUser] = useState<User | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSeeding, setIsSeeding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [questions, setQuestions] = useState<Question[]>([]);
   const [answers, setAnswers] = useState<Record<string, number>>({});
-  const [flashcards, setFlashcards] = useState<Flashcard[]>(() =>
-    createInitialFlashcards()
-  );
+  const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
   const [referenceNow, setReferenceNow] = useState<Date>(SEED_BASE_DATE);
   const [sessionReviewsCount, setSessionReviewsCount] = useState(0);
   const [lastReview, setLastReview] = useState<LastReviewSummary | null>(null);
 
+  const loadForUser = useCallback(
+    async (activeUser: User | null) => {
+      if (!activeUser) {
+        setQuestions([]);
+        setFlashcards([]);
+        setAnswers({});
+        setLastReview(null);
+        setSessionReviewsCount(0);
+        setError(null);
+        setIsLoading(false);
+        return;
+      }
+
+      setIsLoading(true);
+      setError(null);
+      try {
+        const data = await fetchStudyData(supabase, activeUser.id);
+        setQuestions(data.questions);
+        setFlashcards(data.flashcards);
+        setAnswers(data.answers);
+        setReferenceNow(new Date());
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : "Não foi possível carregar os dados do Supabase.";
+        setError(message);
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [supabase]
+  );
+
   useEffect(() => {
-    const id = window.setInterval(() => {
+    let active = true;
+
+    const init = async () => {
+      const {
+        data: { user: initialUser },
+      } = await supabase.auth.getUser();
+      if (!active) return;
+      setUser(initialUser);
+      await loadForUser(initialUser);
+    };
+
+    void init();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      const nextUser = session?.user ?? null;
+      setUser((prev) => {
+        if (prev?.id === nextUser?.id) return prev;
+        void loadForUser(nextUser);
+        return nextUser;
+      });
+    });
+
+    const intervalId = window.setInterval(() => {
       setReferenceNow(new Date());
     }, 30_000);
-    return () => window.clearInterval(id);
-  }, []);
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+      window.clearInterval(intervalId);
+    };
+  }, [supabase, loadForUser]);
 
   const syncClock = useCallback(() => {
     setReferenceNow(new Date());
   }, []);
+
+  const refreshData = useCallback(async () => {
+    await loadForUser(user);
+  }, [loadForUser, user]);
+
+  const signOut = useCallback(async () => {
+    await supabase.auth.signOut();
+    setUser(null);
+    setQuestions([]);
+    setFlashcards([]);
+    setAnswers({});
+    setLastReview(null);
+    setSessionReviewsCount(0);
+    setError(null);
+  }, [supabase]);
 
   const answerQuestion = useCallback(
     (questionId: string, selectedIndex: number) => {
@@ -76,8 +171,28 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
         ...prev,
         [questionId]: selectedIndex,
       }));
+
+      if (!user) return;
+      const question = questions.find((q) => q.id === questionId);
+      if (!question) return;
+
+      const isCorrect = selectedIndex === question.correctIndex;
+      setError(null);
+
+      void insertQuestionAttempt(supabase, {
+        userId: user.id,
+        questionId,
+        selectedIndex,
+        isCorrect,
+      }).catch((err: unknown) => {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Erro ao registrar resposta no banco."
+        );
+      });
     },
-    []
+    [questions, supabase, user]
   );
 
   const resetQuestionAnswer = useCallback((questionId: string) => {
@@ -88,17 +203,27 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const reviewFlashcard = useCallback((cardId: string, grade: Grade) => {
-    const now = new Date();
+  const reviewFlashcard = useCallback(
+    (cardId: string, grade: Grade) => {
+      const target = flashcards.find((card) => card.id === cardId);
+      if (!target) return;
 
-    setFlashcards((prev) => {
-      const target = prev.find((card) => card.id === cardId);
-      if (!target) return prev;
-
+      const now = new Date();
       const { card: updatedFsrsCard } = applyFsrsReview(
         target.fsrsCard,
         grade,
         now
+      );
+
+      setFlashcards((prev) =>
+        prev.map((card) =>
+          card.id === cardId
+            ? {
+                ...card,
+                fsrsCard: updatedFsrsCard,
+              }
+            : card
+        )
       );
 
       setLastReview({
@@ -112,70 +237,73 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
         intervalLabel: formatIntervalPt(now, updatedFsrsCard.due),
       });
 
-      return prev.map((card) =>
-        card.id === cardId
-          ? {
-              ...card,
-              fsrsCard: updatedFsrsCard,
-            }
-          : card
+      setReferenceNow(now);
+      setSessionReviewsCount((count) => count + 1);
+
+      if (!user) return;
+      setError(null);
+
+      void upsertFlashcardProgress(supabase, {
+        userId: user.id,
+        flashcardId: cardId,
+        fsrsCard: updatedFsrsCard,
+      }).catch((err: unknown) => {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Erro ao salvar progresso FSRS no banco."
+        );
+      });
+    },
+    [flashcards, supabase, user]
+  );
+
+  const addQuestion = useCallback(
+    async (input: NewQuestionInput): Promise<Question> => {
+      if (!user) {
+        throw new Error("Você precisa estar autenticado para salvar questões.");
+      }
+
+      const created = await insertQuestion(supabase, user.id, input);
+      setQuestions((prev) => [created, ...prev]);
+      return created;
+    },
+    [supabase, user]
+  );
+
+  const addFlashcard = useCallback(
+    async (input: NewFlashcardInput): Promise<Flashcard> => {
+      if (!user) {
+        throw new Error(
+          "Você precisa estar autenticado para salvar flashcards."
+        );
+      }
+
+      const created = await insertFlashcard(supabase, user.id, input);
+      setReferenceNow(new Date());
+      setFlashcards((prev) => [created, ...prev]);
+      return created;
+    },
+    [supabase, user]
+  );
+
+  const seedSampleData = useCallback(async () => {
+    if (!user) return;
+    setIsSeeding(true);
+    setError(null);
+    try {
+      await seedInitialStudyData(supabase, user.id);
+      await loadForUser(user);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível popular os exemplos iniciais."
       );
-    });
-
-    setReferenceNow(now);
-    setSessionReviewsCount((count) => count + 1);
-  }, []);
-
-  const resetFlashcardQueue = useCallback(() => {
-    const now = new Date();
-    setFlashcards((prev) =>
-      prev.map((card, idx) => ({
-        ...card,
-        fsrsCard: createNewFsrsCard(
-          new Date(now.getTime() - (prev.length - idx) * 1000)
-        ),
-      }))
-    );
-    setReferenceNow(now);
-    setLastReview(null);
-  }, []);
-
-  const addQuestion = useCallback((input: NewQuestionInput): Question => {
-    const created: Question = {
-      id: `q-custom-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      area: input.area,
-      tag: input.tag,
-      statement: input.statement.trim(),
-      options: input.options.map((opt) => opt.trim()) as Question["options"],
-      correctIndex: input.correctIndex,
-      explanation: input.explanation?.trim() || undefined,
-      banca: input.banca?.trim() || undefined,
-      ano: input.ano,
-      subtema: input.subtema?.trim() || undefined,
-      createdAt: new Date().toISOString(),
-    };
-
-    setQuestions((prev) => [created, ...prev]);
-    return created;
-  }, []);
-
-  const addFlashcard = useCallback((input: NewFlashcardInput): Flashcard => {
-    const now = new Date();
-    const created: Flashcard = {
-      id: `fc-custom-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      area: input.area,
-      tag: input.tag,
-      front: input.front.trim(),
-      back: input.back.trim(),
-      sourceQuestionId: input.sourceQuestionId || undefined,
-      fsrsCard: createNewFsrsCard(now),
-      createdAt: now.toISOString(),
-    };
-
-    setReferenceNow(now);
-    setFlashcards((prev) => [created, ...prev]);
-    return created;
-  }, []);
+    } finally {
+      setIsSeeding(false);
+    }
+  }, [loadForUser, supabase, user]);
 
   const dueFlashcardsCount = useMemo(() => {
     return flashcards.filter((card) =>
@@ -185,6 +313,10 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<StudyStoreValue>(
     () => ({
+      user,
+      isLoading,
+      isSeeding,
+      error,
       questions,
       answers,
       flashcards,
@@ -193,14 +325,20 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
       sessionReviewsCount,
       lastReview,
       syncClock,
+      refreshData,
+      seedSampleData,
+      signOut,
       answerQuestion,
       resetQuestionAnswer,
       reviewFlashcard,
-      resetFlashcardQueue,
       addQuestion,
       addFlashcard,
     }),
     [
+      user,
+      isLoading,
+      isSeeding,
+      error,
       questions,
       answers,
       flashcards,
@@ -209,10 +347,12 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
       sessionReviewsCount,
       lastReview,
       syncClock,
+      refreshData,
+      seedSampleData,
+      signOut,
       answerQuestion,
       resetQuestionAnswer,
       reviewFlashcard,
-      resetFlashcardQueue,
       addQuestion,
       addFlashcard,
     ]

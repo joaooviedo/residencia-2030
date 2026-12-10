@@ -209,7 +209,7 @@ export const INITIAL_QUESTIONS: Question[] = [
   },
 ];
 
-interface SeedFlashcardBase {
+export interface SeedFlashcardBase {
   id: string;
   area: Flashcard["area"];
   tag: Flashcard["tag"];
@@ -218,7 +218,7 @@ interface SeedFlashcardBase {
   sourceQuestionId?: string;
 }
 
-const SEED_FLASHCARDS_BASE: SeedFlashcardBase[] = [
+export const SEED_FLASHCARDS_BASE: SeedFlashcardBase[] = [
   {
     id: "fc-cm-1",
     area: "Clínica Médica",

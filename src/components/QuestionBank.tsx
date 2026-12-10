@@ -3,11 +3,14 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  AlertCircle,
+  BookOpen,
   CheckCircle2,
+  Database,
+  Loader2,
   Plus,
   RotateCcw,
   XCircle,
-  BookOpen,
 } from "lucide-react";
 import { AreaBadge, TagBadge } from "@/components/Badges";
 import { useStudyStore } from "@/context/StudyStoreContext";
@@ -21,8 +24,17 @@ import {
 type AreaFilter = "Todas" | GrandeArea;
 
 export function QuestionBank() {
-  const { questions, answers, answerQuestion, resetQuestionAnswer } =
-    useStudyStore();
+  const {
+    questions,
+    answers,
+    isLoading,
+    isSeeding,
+    error,
+    refreshData,
+    seedSampleData,
+    answerQuestion,
+    resetQuestionAnswer,
+  } = useStudyStore();
   const [selectedArea, setSelectedArea] = useState<AreaFilter>("Todas");
 
   const areaCounts = useMemo(() => {
@@ -95,6 +107,26 @@ export function QuestionBank() {
         </div>
       </div>
 
+      {/* Sync Error Banner */}
+      {error && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900"
+        >
+          <span className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+            <span>{error}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => void refreshData()}
+            className="cursor-pointer rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-medium text-rose-800 hover:bg-rose-50"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      )}
+
       {/* Grande Área Filter Bar */}
       <div
         role="tablist"
@@ -133,22 +165,56 @@ export function QuestionBank() {
       </div>
 
       {/* Questions List */}
-      {filteredQuestions.length === 0 ? (
+      {isLoading ? (
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200/90 bg-white p-12 text-center shadow-2xs">
+          <Loader2 className="h-6 w-6 animate-spin text-teal-700" />
+          <p className="mt-3 text-sm font-medium text-slate-600">
+            Carregando questões do Supabase...
+          </p>
+        </div>
+      ) : filteredQuestions.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
           <BookOpen className="mx-auto h-8 w-8 text-slate-400" />
           <p className="mt-3 text-base font-medium text-slate-800">
-            Nenhuma questão cadastrada em {selectedArea}
+            {questions.length === 0
+              ? "O banco de questões ainda está vazio"
+              : `Nenhuma questão cadastrada em ${selectedArea}`}
           </p>
           <p className="mt-1 text-sm text-slate-500">
-            Adicione a primeira questão dessa área pelo Cadastro Rápido.
+            {questions.length === 0
+              ? "Cadastre sua primeira questão ou popule o banco com os 10 exemplos iniciais (questões e flashcards)."
+              : "Adicione a primeira questão dessa área pelo Cadastro Rápido."}
           </p>
-          <Link
-            href="/cadastro"
-            className="mt-5 inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-teal-800"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Nova questão</span>
-          </Link>
+          <div className="mt-5 flex flex-col items-center justify-center gap-2.5 sm:flex-row">
+            {questions.length === 0 && (
+              <button
+                id="btn-seed-questions"
+                type="button"
+                disabled={isSeeding}
+                onClick={() => void seedSampleData()}
+                className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-sm font-medium text-teal-800 transition-colors hover:bg-teal-100 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+              >
+                {isSeeding ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Populando exemplos...</span>
+                  </>
+                ) : (
+                  <>
+                    <Database className="h-4 w-4" />
+                    <span>Popular com 10 exemplos iniciais</span>
+                  </>
+                )}
+              </button>
+            )}
+            <Link
+              href="/cadastro"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-teal-800 sm:w-auto"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Nova questão</span>
+            </Link>
+          </div>
         </div>
       ) : (
         <div className="space-y-4">

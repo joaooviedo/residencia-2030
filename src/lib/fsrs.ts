@@ -138,3 +138,83 @@ export function getRatingLabel(grade: Grade): string {
     FSRS_RATING_CONFIGS.find((item) => item.grade === grade)?.label ?? "Bom"
   );
 }
+
+export interface SerializedFsrsCard {
+  due: string;
+  stability: number;
+  difficulty: number;
+  elapsed_days: number;
+  scheduled_days: number;
+  learning_steps: number;
+  reps: number;
+  lapses: number;
+  state: State;
+  last_review?: string;
+}
+
+export function serializeFsrsCard(card: Card): SerializedFsrsCard {
+  return {
+    due:
+      card.due instanceof Date
+        ? card.due.toISOString()
+        : new Date(card.due).toISOString(),
+    stability: card.stability,
+    difficulty: card.difficulty,
+    elapsed_days: card.elapsed_days,
+    scheduled_days: card.scheduled_days,
+    learning_steps: card.learning_steps,
+    reps: card.reps,
+    lapses: card.lapses,
+    state: card.state,
+    ...(card.last_review
+      ? {
+          last_review:
+            card.last_review instanceof Date
+              ? card.last_review.toISOString()
+              : new Date(card.last_review).toISOString(),
+        }
+      : {}),
+  };
+}
+
+export function deserializeFsrsCard(
+  raw: unknown,
+  fallbackNow: Date = new Date()
+): Card {
+  if (!raw || typeof raw !== "object") {
+    return createNewFsrsCard(fallbackNow);
+  }
+
+  const data = raw as Partial<Record<keyof SerializedFsrsCard, unknown>>;
+  const dueDate =
+    typeof data.due === "string" || typeof data.due === "number"
+      ? new Date(data.due)
+      : data.due instanceof Date
+        ? data.due
+        : fallbackNow;
+
+  const lastReviewDate =
+    typeof data.last_review === "string" || typeof data.last_review === "number"
+      ? new Date(data.last_review)
+      : data.last_review instanceof Date
+        ? data.last_review
+        : undefined;
+
+  return {
+    due: Number.isNaN(dueDate.getTime()) ? fallbackNow : dueDate,
+    stability: typeof data.stability === "number" ? data.stability : 0,
+    difficulty: typeof data.difficulty === "number" ? data.difficulty : 0,
+    elapsed_days: typeof data.elapsed_days === "number" ? data.elapsed_days : 0,
+    scheduled_days:
+      typeof data.scheduled_days === "number" ? data.scheduled_days : 0,
+    learning_steps:
+      typeof data.learning_steps === "number" ? data.learning_steps : 0,
+    reps: typeof data.reps === "number" ? data.reps : 0,
+    lapses: typeof data.lapses === "number" ? data.lapses : 0,
+    state:
+      typeof data.state === "number" ? (data.state as State) : State.New,
+    ...(lastReviewDate && !Number.isNaN(lastReviewDate.getTime())
+      ? { last_review: lastReviewDate }
+      : {}),
+  };
+}

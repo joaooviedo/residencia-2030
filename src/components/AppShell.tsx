@@ -1,9 +1,15 @@
 "use client";
 
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { BookOpenCheck, Layers, PlusCircle, Stethoscope } from "lucide-react";
-import type { ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  BookOpenCheck,
+  Layers,
+  LogOut,
+  PlusCircle,
+  Stethoscope,
+} from "lucide-react";
 import { useStudyStore } from "@/context/StudyStoreContext";
 
 interface NavItem {
@@ -44,13 +50,30 @@ const NAV_ITEMS: NavItem[] = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { dueFlashcardsCount } = useStudyStore();
+  const router = useRouter();
+  const { dueFlashcardsCount, user, signOut } = useStudyStore();
+  const [isSigningOut, setIsSigningOut] = useState(false);
+
+  if (pathname === "/login") {
+    return <>{children}</>;
+  }
+
+  const handleSignOut = async () => {
+    setIsSigningOut(true);
+    try {
+      await signOut();
+      router.replace("/login");
+      router.refresh();
+    } finally {
+      setIsSigningOut(false);
+    }
+  };
 
   return (
     <div className="flex min-h-dvh flex-col">
       {/* Top Header (full nav on tablet/desktop, compact brand bar on mobile) */}
       <header className="fixed inset-x-0 top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-3 px-4 sm:h-16 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-2 px-4 sm:h-16 sm:gap-3 sm:px-6">
           <Link
             href="/questoes"
             className="flex shrink-0 items-center gap-2.5 text-slate-900 transition-opacity hover:opacity-85"
@@ -84,7 +107,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   id={item.id}
                   href={item.href}
                   aria-current={active ? "page" : undefined}
-                  className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap transition-all lg:px-3.5 ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm font-medium whitespace-nowrap transition-all lg:gap-2 lg:px-3.5 ${
                     active
                       ? "bg-white text-teal-800 shadow-xs ring-1 ring-slate-200/80"
                       : "text-slate-600 hover:text-slate-900"
@@ -108,14 +131,23 @@ export function AppShell({ children }: { children: ReactNode }) {
             })}
           </nav>
 
-          {/* Subtle session mode badge */}
-          <div className="flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200/90 bg-slate-50 px-2.5 py-1 text-[11px] font-medium whitespace-nowrap text-slate-500 md:hidden lg:flex">
-            <span
-              className="h-1.5 w-1.5 rounded-full bg-teal-600"
-              aria-hidden="true"
-            />
-            <span>Preview local</span>
-          </div>
+          {/* Discreet Sign Out Button */}
+          <button
+            id="btn-sign-out"
+            type="button"
+            disabled={isSigningOut}
+            onClick={handleSignOut}
+            title={
+              user?.email
+                ? `Sair da conta (${user.email})`
+                : "Sair da conta"
+            }
+            aria-label="Sair"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>{isSigningOut ? "Saindo..." : "Sair"}</span>
+          </button>
         </div>
       </header>
 

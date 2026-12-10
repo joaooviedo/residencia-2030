@@ -47,6 +47,7 @@ export function ImportQuestionsFlow() {
   const [sourceMode, setSourceMode] = useState<InputSourceMode>("pdf");
   const [banca, setBanca] = useState("");
   const [ano, setAno] = useState("");
+  const [questionRange, setQuestionRange] = useState("");
   const [examPdf, setExamPdf] = useState<File | null>(null);
   const [rawText, setRawText] = useState("");
   const [answerKeyPdf, setAnswerKeyPdf] = useState<File | null>(null);
@@ -153,6 +154,9 @@ export function ImportQuestionsFlow() {
     if (ano.trim()) {
       formData.append("ano", ano.trim());
     }
+    if (questionRange.trim()) {
+      formData.append("questionRange", questionRange.trim());
+    }
     formData.append("generateFlashcards", String(generateFlashcards));
 
     setIsExtracting(true);
@@ -162,14 +166,48 @@ export function ImportQuestionsFlow() {
         body: formData,
       });
 
-      const body = (await res.json()) as Partial<ImportQuestionsApiResponse> & {
-        error?: string;
-      };
+      const responseRawText = await res.text();
+      let body: (Partial<ImportQuestionsApiResponse> & { error?: string }) | null =
+        null;
+
+      if (responseRawText) {
+        try {
+          body = JSON.parse(responseRawText) as Partial<ImportQuestionsApiResponse> & {
+            error?: string;
+          };
+        } catch {
+          body = null;
+        }
+      }
 
       if (!res.ok) {
+        const statusPrefix = `HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ""}`;
+        const serverMessage =
+          body?.error ||
+          responseRawText
+            .replace(/<[^>]+>/g, " ")
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 260);
+
+        const hint =
+          res.status === 504
+            ? " (Timeout do servidor — tente informar uma faixa menor, ex.: '1 a 15'.)"
+            : res.status === 413
+              ? " (Arquivo muito grande para o limite de envio — reduza ou divida o PDF.)"
+              : "";
+
         setError(
-          body.error ||
-            "Não foi possível processar a prova com a IA. Tente novamente."
+          serverMessage
+            ? `${statusPrefix}: ${serverMessage}${hint}`
+            : `${statusPrefix}: O servidor não retornou detalhes do erro.${hint}`
+        );
+        return;
+      }
+
+      if (!body) {
+        setError(
+          `HTTP ${res.status}: Resposta inesperada do servidor (JSON inválido): ${responseRawText.slice(0, 200)}`
         );
         return;
       }
@@ -177,9 +215,11 @@ export function ImportQuestionsFlow() {
       setUsedModel(body.model ?? null);
       setWarnings(body.warnings ?? []);
       setDrafts(body.drafts ?? []);
-    } catch {
+    } catch (err) {
+      const detail =
+        err instanceof Error && err.message ? ` (${err.message})` : "";
       setError(
-        "Erro de conexão ao enviar a prova para o servidor. Verifique sua internet e tente novamente."
+        `Falha de rede/conexão ao chamar /api/import-questions${detail}. Se o PDF for grande, informe uma faixa de questões (ex.: "1 a 15") e tente novamente.`
       );
     } finally {
       setIsExtracting(false);
@@ -277,11 +317,20 @@ export function ImportQuestionsFlow() {
     }
   };
 
+  const handleContinueSamePdf = () => {
+    setSavedSummary(null);
+    setDrafts(null);
+    setError(null);
+    setWarnings([]);
+    setQuestionRange("");
+  };
+
   const handleResetFlow = () => {
     setDrafts(null);
     setError(null);
     setWarnings([]);
     setSavedSummary(null);
+    setQuestionRange("");
     setExamPdf(null);
     setRawText("");
     setAnswerKeyPdf(null);
@@ -402,6 +451,15 @@ export function ImportQuestionsFlow() {
                 <span>Revisar flashcards</span>
               </Link>
             )}
+            {examPdf && (
+              <button
+                type="button"
+                onClick={handleContinueSamePdf}
+                className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-sm font-semibold text-teal-800 transition-colors hover:bg-teal-100 sm:w-auto"
+              >
+                <span>Próxima faixa (mesmo PDF)</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleResetFlow}
@@ -419,8 +477,8 @@ export function ImportQuestionsFlow() {
           onSubmit={handleExtract}
           className="space-y-6 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs sm:p-6"
         >
-          {/* Banca & Ano */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {/* Banca, Ano & Faixa de questões */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label
                 htmlFor="import-banca"
@@ -433,7 +491,7 @@ export function ImportQuestionsFlow() {
                 type="text"
                 value={banca}
                 onChange={(e) => setBanca(e.target.value)}
-                placeholder="Ex.: ENARE, USP-SP, UNIFESP, SUS-SP"
+                placeholder="Ex.: ENARE, USP-SP"
                 className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15 focus:outline-none"
               />
             </div>
@@ -457,7 +515,32 @@ export function ImportQuestionsFlow() {
                 className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15 focus:outline-none"
               />
             </div>
+
+            <div>
+              <label
+                htmlFor="import-question-range"
+                className="block text-sm font-semibold text-slate-900"
+              >
+                Faixa de questões{" "}
+                <span className="font-normal text-slate-400">(opcional)</span>
+              </label>
+              <input
+                id="import-question-range"
+                type="text"
+                value={questionRange}
+                onChange={(e) => setQuestionRange(e.target.value)}
+                placeholder="Ex.: 1 a 15, 16 a 30"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15 focus:outline-none"
+              />
+            </div>
           </div>
+          <p className="-mt-3 text-xs text-slate-500">
+            Dica: para provas completas (60–100 questões), envie o mesmo PDF em
+            blocos usando a faixa (ex.:{" "}
+            <span className="font-mono text-slate-700">1 a 15</span>, depois{" "}
+            <span className="font-mono text-slate-700">16 a 30</span>) para
+            extração rápida em poucos segundos.
+          </p>
 
           {/* Exam Source Mode Switcher */}
           <div>

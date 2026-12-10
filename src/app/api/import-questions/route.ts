@@ -1,4 +1,10 @@
-import { GoogleGenAI, Type, type Part, type Schema } from "@google/genai";
+import {
+  GoogleGenAI,
+  ThinkingLevel,
+  Type,
+  type Part,
+  type Schema,
+} from "@google/genai";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -15,7 +21,7 @@ import {
 } from "@/types/study";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 interface RawTopicRow {
   id: string;
@@ -297,6 +303,7 @@ export async function POST(request: Request) {
     const answerKey = String(formData.get("answerKey") ?? "").trim();
     const banca = String(formData.get("banca") ?? "").trim();
     const anoRaw = String(formData.get("ano") ?? "").trim();
+    const questionRange = String(formData.get("questionRange") ?? "").trim();
     const generateFlashcards =
       String(formData.get("generateFlashcards") ?? "false") === "true";
 
@@ -400,7 +407,9 @@ export async function POST(request: Request) {
 
     const instructions = [
       "Você é um médico especialista em provas de residência médica brasileira (ENARE, USP, UNIFESP, SUS-SP, PSU-MG, UNICAMP etc.).",
-      "Sua tarefa é extrair TODAS as questões objetivas de múltipla escolha do material enviado e retornar estritamente o JSON no schema definido.",
+      questionRange
+        ? `Sua tarefa é extrair EXCLUSIVAMENTE as questões objetivas na faixa "${questionRange}" (seguindo a numeração original da prova) e retornar estritamente o JSON no schema definido. IGNORE completamente questões fora dessa faixa.`
+        : "Sua tarefa é extrair TODAS as questões objetivas de múltipla escolha do material enviado e retornar estritamente o JSON no schema definido.",
       "",
       "REGRAS OBRIGATÓRIAS:",
       "1. Extraia o enunciado completo e limpo e exatamente 4 ou 5 alternativas (sem repetir 'A)', 'B)', 'C)' no início de cada string).",
@@ -418,8 +427,8 @@ export async function POST(request: Request) {
         ? "6. `flashcard`: gere 1 rascunho de flashcard de alta retenção estilo Anki (`frente`, `verso`, `tag`) destilando o conceito/pérola central da questão."
         : "6. Não gere flashcards.",
       "",
-      banca || parsedYear
-        ? `CONTEXTO DA PROVA: Banca=${banca || "não informada"} | Ano=${parsedYear ?? "não informado"}`
+      banca || parsedYear || questionRange
+        ? `CONTEXTO DA PROVA: Banca=${banca || "não informada"} | Ano=${parsedYear ?? "não informado"}${questionRange ? ` | Faixa solicitada=${questionRange}` : ""}`
         : "",
       "",
       "LISTA FECHADA DE TÓPICOS (`id | grande_area | especialidade | nome`):",
@@ -476,6 +485,9 @@ export async function POST(request: Request) {
         responseMimeType: "application/json",
         responseSchema: buildResponseSchema(generateFlashcards),
         temperature: 0.15,
+        thinkingConfig: {
+          thinkingLevel: ThinkingLevel.LOW,
+        },
       },
     });
 

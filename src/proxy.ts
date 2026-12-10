@@ -36,8 +36,15 @@ export async function proxy(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname;
   const isPublicRoute = PUBLIC_PATHS.has(pathname);
+  const isApiRoute = pathname.startsWith("/api/");
 
   if (!user && !isPublicRoute) {
+    if (isApiRoute) {
+      return NextResponse.json(
+        { error: "Não autenticado. Faça login novamente." },
+        { status: 401 }
+      );
+    }
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     if (pathname !== "/") {

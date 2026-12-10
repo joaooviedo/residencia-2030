@@ -11,6 +11,7 @@ import {
   Loader2,
   MinusCircle,
   PlusCircle,
+  Sparkles,
 } from "lucide-react";
 import { TagBadge } from "@/components/Badges";
 import { useStudyStore } from "@/context/StudyStoreContext";
@@ -258,7 +259,7 @@ export function QuickAddForm() {
       <div
         role="tablist"
         aria-label="Tipo de item para cadastrar"
-        className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200/90 bg-slate-100/80 p-1.5"
+        className="grid grid-cols-3 gap-1.5 rounded-2xl border border-slate-200/90 bg-slate-100/80 p-1.5 sm:gap-2"
       >
         <button
           id="mode-question"
@@ -270,14 +271,14 @@ export function QuickAddForm() {
             setError(null);
             setSavedFeedback(null);
           }}
-          className={`flex min-h-[46px] cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all ${
+          className={`flex min-h-[46px] cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-xs font-semibold transition-all sm:gap-2 sm:px-4 sm:text-sm ${
             mode === "question"
               ? "bg-white text-teal-800 shadow-xs ring-1 ring-slate-200/80"
               : "text-slate-600 hover:text-slate-900"
           }`}
         >
-          <BookOpenCheck className="h-4 w-4" />
-          <span>Nova Questão</span>
+          <BookOpenCheck className="h-4 w-4 shrink-0" />
+          <span className="truncate">Nova Questão</span>
         </button>
         <button
           id="mode-flashcard"
@@ -289,15 +290,23 @@ export function QuickAddForm() {
             setError(null);
             setSavedFeedback(null);
           }}
-          className={`flex min-h-[46px] cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all ${
+          className={`flex min-h-[46px] cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-xs font-semibold transition-all sm:gap-2 sm:px-4 sm:text-sm ${
             mode === "flashcard"
               ? "bg-white text-teal-800 shadow-xs ring-1 ring-slate-200/80"
               : "text-slate-600 hover:text-slate-900"
           }`}
         >
-          <Layers className="h-4 w-4" />
-          <span>Novo Flashcard</span>
+          <Layers className="h-4 w-4 shrink-0" />
+          <span className="truncate">Novo Flashcard</span>
         </button>
+        <Link
+          id="mode-import-ai"
+          href="/importar"
+          className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-xs font-semibold text-teal-800 transition-all hover:bg-white/80 sm:gap-2 sm:px-4 sm:text-sm"
+        >
+          <Sparkles className="h-4 w-4 shrink-0 text-teal-700" />
+          <span className="truncate">Importar IA</span>
+        </Link>
       </div>
 
       {/* Saved Confirmation Banner */}

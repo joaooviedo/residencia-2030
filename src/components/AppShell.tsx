@@ -9,6 +9,7 @@ import {
   Layers,
   LogOut,
   PlusCircle,
+  Sparkles,
   Stethoscope,
 } from "lucide-react";
 import { useStudyStore } from "@/context/StudyStoreContext";
@@ -53,7 +54,8 @@ const NAV_ITEMS: NavItem[] = [
     label: "Cadastro Rápido",
     compactLabel: "Cadastro",
     icon: PlusCircle,
-    match: (pathname) => pathname.startsWith("/cadastro"),
+    match: (pathname) =>
+      pathname.startsWith("/cadastro") || pathname.startsWith("/importar"),
   },
 ];
 
@@ -77,6 +79,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       setIsSigningOut(false);
     }
   };
+
+  const isImportActive = pathname.startsWith("/importar");
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -141,23 +145,39 @@ export function AppShell({ children }: { children: ReactNode }) {
             })}
           </nav>
 
-          {/* Discreet Sign Out Button */}
-          <button
-            id="btn-sign-out"
-            type="button"
-            disabled={isSigningOut}
-            onClick={handleSignOut}
-            title={
-              user?.email
-                ? `Sair da conta (${user.email})`
-                : "Sair da conta"
-            }
-            aria-label="Sair"
-            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>{isSigningOut ? "Saindo..." : "Sair"}</span>
-          </button>
+          {/* Right Actions: Discreet Import Shortcut (desktop) + Sign Out */}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Link
+              id="nav-importar-quick"
+              href="/importar"
+              title="Importar prova com IA (Gemini)"
+              className={`hidden items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors xl:inline-flex ${
+                isImportActive
+                  ? "border-teal-300 bg-teal-50 text-teal-800"
+                  : "border-slate-200/90 bg-white text-slate-600 hover:border-teal-300 hover:bg-teal-50/50 hover:text-teal-800"
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5 text-teal-700" aria-hidden="true" />
+              <span>Importar</span>
+            </Link>
+
+            <button
+              id="btn-sign-out"
+              type="button"
+              disabled={isSigningOut}
+              onClick={handleSignOut}
+              title={
+                user?.email
+                  ? `Sair da conta (${user.email})`
+                  : "Sair da conta"
+              }
+              aria-label="Sair"
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{isSigningOut ? "Saindo..." : "Sair"}</span>
+            </button>
+          </div>
         </div>
       </header>
 

@@ -583,3 +583,164 @@ export function computeSmartReviewInsights(
     expressPlan: buildPlan("express", 5),
   };
 }
+
+export interface HeatmapTile {
+  key: string;
+  label: string;
+  answered: number;
+  correct: number;
+  total: number;
+  accuracyPercent: number | null;
+  href: string;
+}
+
+export interface HeatmapData {
+  pastExams: HeatmapTile[];
+  byArea: HeatmapTile[];
+  bySpecialty: HeatmapTile[];
+}
+
+export function computeHeatmapData(
+  questions: Question[],
+  topics: Topic[],
+  attempts: QuestionAttempt[]
+): HeatmapData {
+  const topicsById = new Map(topics.map((topic) => [topic.id, topic]));
+
+  // Latest attempt per unique questionId
+  const latestAttemptByQuestion = new Map<string, QuestionAttempt>();
+  for (const attempt of attempts) {
+    const existing = latestAttemptByQuestion.get(attempt.questionId);
+    if (
+      !existing ||
+      new Date(attempt.createdAt).getTime() >
+        new Date(existing.createdAt).getTime()
+    ) {
+      latestAttemptByQuestion.set(attempt.questionId, attempt);
+    }
+  }
+
+  const buildTile = (
+    key: string,
+    label: string,
+    groupQuestions: Question[],
+    href: string
+  ): HeatmapTile => {
+    let answered = 0;
+    let correct = 0;
+
+    for (const q of groupQuestions) {
+      const latest = latestAttemptByQuestion.get(q.id);
+      if (latest) {
+        answered += 1;
+        if (latest.isCorrect) {
+          correct += 1;
+        }
+      }
+    }
+
+    return {
+      key,
+      label,
+      answered,
+      correct,
+      total: groupQuestions.length,
+      accuracyPercent:
+        answered > 0 ? Math.round((correct / answered) * 100) : null,
+      href,
+    };
+  };
+
+  // Row 1: Past Exams (questions with both banca and ano), newest year first
+  const examGroups = new Map<
+    string,
+    { banca: string; ano: number; items: Question[] }
+  >();
+  for (const q of questions) {
+    const banca = q.banca?.trim();
+    if (!banca || typeof q.ano !== "number" || !Number.isFinite(q.ano)) {
+      continue;
+    }
+    const key = `${banca}::${q.ano}`;
+    const existing = examGroups.get(key);
+    if (existing) {
+      existing.items.push(q);
+    } else {
+      examGroups.set(key, { banca, ano: q.ano, items: [q] });
+    }
+  }
+
+  const pastExams: HeatmapTile[] = Array.from(examGroups.entries())
+    .sort(([, a], [, b]) => {
+      if (b.ano !== a.ano) return b.ano - a.ano;
+      return a.banca.localeCompare(b.banca, "pt-BR");
+    })
+    .map(([key, group]) => {
+      const params = new URLSearchParams({
+        banca: group.banca,
+        ano: String(group.ano),
+      });
+      return buildTile(
+        key,
+        `${group.banca} ${group.ano}`,
+        group.items,
+        `/questoes?${params.toString()}`
+      );
+    });
+
+  // Row 2: The 5 Grandes Áreas
+  const byArea: HeatmapTile[] = GRANDE_AREAS.map((area) => {
+    const groupQuestions = questions.filter((q) => q.area === area);
+    const params = new URLSearchParams({ area });
+    return buildTile(
+      `area:${area}`,
+      area,
+      groupQuestions,
+      `/questoes?${params.toString()}`
+    );
+  });
+
+  // Row 3: By Specialty (from both questions and topics)
+  const specialtyGroups = new Map<string, Question[]>();
+
+  for (const topic of topics) {
+    const spec = topic.specialty.trim();
+    if (spec && !specialtyGroups.has(spec)) {
+      specialtyGroups.set(spec, []);
+    }
+  }
+
+  for (const q of questions) {
+    const linked = q.topicId ? topicsById.get(q.topicId) : undefined;
+    const spec = q.specialty?.trim() || linked?.specialty?.trim();
+    if (!spec) continue;
+    const list = specialtyGroups.get(spec);
+    if (list) {
+      list.push(q);
+    } else {
+      specialtyGroups.set(spec, [q]);
+    }
+  }
+
+  const bySpecialty: HeatmapTile[] = Array.from(specialtyGroups.entries())
+    .sort(([nameA, itemsA], [nameB, itemsB]) => {
+      if (itemsB.length !== itemsA.length) return itemsB.length - itemsA.length;
+      return nameA.localeCompare(nameB, "pt-BR");
+    })
+    .map(([specialty, groupQuestions]) => {
+      const params = new URLSearchParams({ especialidade: specialty });
+      return buildTile(
+        `spec:${specialty}`,
+        specialty,
+        groupQuestions,
+        `/questoes?${params.toString()}`
+      );
+    });
+
+  return {
+    pastExams,
+    byArea,
+    bySpecialty,
+  };
+}
+

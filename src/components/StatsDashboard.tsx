@@ -2,6 +2,7 @@
 
 import { AlertCircle, Database, Loader2 } from "lucide-react";
 import { BancaGuideBlock } from "@/components/stats/BancaGuideBlock";
+import { HeatmapBlock } from "@/components/stats/HeatmapBlock";
 import { PerformanceStreakBlock } from "@/components/stats/PerformanceStreakBlock";
 import { SmartReviewBlock } from "@/components/stats/SmartReviewBlock";
 import { useStudyStore } from "@/context/StudyStoreContext";
@@ -28,8 +29,8 @@ export function StatsDashboard() {
           Estatísticas
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          Incidência por banca, sua constância de estudos e atalhos inteligentes
-          para revisar pontos fracos.
+          Mapa de calor do seu domínio, incidência por banca, ofensiva de
+          estudos e revisão inteligente.
         </p>
       </div>
 
@@ -69,8 +70,8 @@ export function StatsDashboard() {
                   Banco ainda sem questões cadastradas
                 </p>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Popule com os 10 exemplos iniciais para explorar o Guia da
-                  Banca e a Revisão Sugerida.
+                  Popule com os 10 exemplos iniciais para explorar o Mapa de
+                  Calor, o Guia da Banca e a Revisão Sugerida.
                 </p>
               </div>
               <button
@@ -88,6 +89,13 @@ export function StatsDashboard() {
               </button>
             </div>
           )}
+
+          {/* Mapa de Calor (Topo) */}
+          <HeatmapBlock
+            questions={questions}
+            topics={topics}
+            attempts={attempts}
+          />
 
           {/* Bloco A — Guia Estatístico da Banca */}
           <BancaGuideBlock questions={questions} topics={topics} />

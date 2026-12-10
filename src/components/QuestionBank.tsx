@@ -48,6 +48,14 @@ function parseLimitParam(raw: string | null): number | null {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
+function parseYearParam(raw: string | null): number | null {
+  if (!raw) return null;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed >= 1990 && parsed <= 2035
+    ? parsed
+    : null;
+}
+
 export function QuestionBank() {
   const searchParams = useSearchParams();
   const paramsKey = searchParams.toString();
@@ -76,6 +84,7 @@ function QuestionBankContent() {
 
   const initialArea = parseAreaParam(searchParams.get("area"));
   const initialBanca = searchParams.get("banca")?.trim() || "Todas";
+  const initialYear = parseYearParam(searchParams.get("ano"));
   const initialSpecialty =
     searchParams.get("especialidade")?.trim() || "Todas";
   const initialTopicId = searchParams.get("topicId")?.trim() || "";
@@ -90,6 +99,7 @@ function QuestionBankContent() {
 
   const [selectedArea, setSelectedArea] = useState<AreaFilter>(initialArea);
   const [selectedBanca, setSelectedBanca] = useState<string>(initialBanca);
+  const [selectedYear, setSelectedYear] = useState<number | null>(initialYear);
   const [selectedSpecialty, setSelectedSpecialty] =
     useState<string>(initialSpecialty);
   const [selectedTopicId, setSelectedTopicId] =
@@ -105,6 +115,7 @@ function QuestionBankContent() {
 
   const hasInitialAdvancedParams =
     initialBanca !== "Todas" ||
+    initialYear !== null ||
     initialSpecialty !== "Todas" ||
     Boolean(initialTopicId) ||
     initialTopicIds.length > 0 ||
@@ -137,6 +148,19 @@ function QuestionBankContent() {
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b, "pt-BR"));
   }, [questions]);
+
+  const availableYears = useMemo(() => {
+    const set = new Set<number>();
+    for (const q of questions) {
+      if (typeof q.ano === "number" && Number.isFinite(q.ano)) {
+        set.add(q.ano);
+      }
+    }
+    if (selectedYear !== null) {
+      set.add(selectedYear);
+    }
+    return Array.from(set).sort((a, b) => b - a);
+  }, [questions, selectedYear]);
 
   const availableSpecialties = useMemo(() => {
     const set = new Set<string>();
@@ -192,6 +216,10 @@ function QuestionBankContent() {
         if ((q.banca?.trim() ?? "") !== selectedBanca) return false;
       }
 
+      if (selectedYear !== null) {
+        if (q.ano !== selectedYear) return false;
+      }
+
       if (selectedSpecialty !== "Todas") {
         const qSpec =
           q.specialty?.trim() ||
@@ -230,6 +258,7 @@ function QuestionBankContent() {
     questions,
     selectedArea,
     selectedBanca,
+    selectedYear,
     selectedSpecialty,
     selectedTopicId,
     multiTopicIds,
@@ -251,12 +280,14 @@ function QuestionBankContent() {
   const activeAdvancedFilterCount = useMemo(() => {
     let count = 0;
     if (selectedBanca !== "Todas") count += 1;
+    if (selectedYear !== null) count += 1;
     if (selectedSpecialty !== "Todas") count += 1;
     if (selectedTopicId || multiTopicIds.length > 0 || subtemaFilter) count += 1;
     if (selectedTag !== "todas") count += 1;
     return count;
   }, [
     selectedBanca,
+    selectedYear,
     selectedSpecialty,
     selectedTopicId,
     multiTopicIds.length,
@@ -301,6 +332,7 @@ function QuestionBankContent() {
   const handleClearAllFilters = () => {
     setSelectedArea("Todas");
     setSelectedBanca("Todas");
+    setSelectedYear(null);
     setSelectedSpecialty("Todas");
     setSelectedTopicId("");
     setMultiTopicIds([]);
@@ -331,7 +363,8 @@ function QuestionBankContent() {
             Banco de Questões
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Filtre por área, banca, subtema ou modo focado com feedback imediato.
+            Filtre por área, banca, ano, subtema ou modo focado com feedback
+            imediato.
           </p>
         </div>
 
@@ -525,7 +558,7 @@ function QuestionBankContent() {
 
       {/* Collapsible Advanced Filters Panel */}
       {showFilters && (
-        <div className="animate-fade-in grid grid-cols-1 gap-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs sm:grid-cols-2 lg:grid-cols-4">
+        <div className="animate-fade-in grid grid-cols-1 gap-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs sm:grid-cols-2 lg:grid-cols-5">
           {/* Banca */}
           <div>
             <label
@@ -544,6 +577,33 @@ function QuestionBankContent() {
               {availableBancas.map((banca) => (
                 <option key={banca} value={banca}>
                   {banca}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Ano */}
+          <div>
+            <label
+              htmlFor="filter-year"
+              className="block text-[11px] font-semibold tracking-wide text-slate-500 uppercase"
+            >
+              Ano
+            </label>
+            <select
+              id="filter-year"
+              value={selectedYear !== null ? String(selectedYear) : ""}
+              onChange={(e) =>
+                setSelectedYear(
+                  e.target.value ? Number.parseInt(e.target.value, 10) : null
+                )
+              }
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-sm text-slate-800 focus:border-teal-600 focus:bg-white focus:outline-none"
+            >
+              <option value="">Todos os anos</option>
+              {availableYears.map((year) => (
+                <option key={year} value={year}>
+                  {year}
                 </option>
               ))}
             </select>

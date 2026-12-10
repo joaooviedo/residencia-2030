@@ -1,0 +1,166 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { BookOpenCheck, Layers, PlusCircle, Stethoscope } from "lucide-react";
+import type { ReactNode } from "react";
+import { useStudyStore } from "@/context/StudyStoreContext";
+
+interface NavItem {
+  id: string;
+  href: string;
+  label: string;
+  mobileLabel: string;
+  icon: typeof BookOpenCheck;
+  match: (pathname: string) => boolean;
+}
+
+const NAV_ITEMS: NavItem[] = [
+  {
+    id: "nav-questoes",
+    href: "/questoes",
+    label: "Banco de Questões",
+    mobileLabel: "Questões",
+    icon: BookOpenCheck,
+    match: (pathname) => pathname === "/" || pathname.startsWith("/questoes"),
+  },
+  {
+    id: "nav-flashcards",
+    href: "/flashcards",
+    label: "Flashcards",
+    mobileLabel: "Flashcards",
+    icon: Layers,
+    match: (pathname) => pathname.startsWith("/flashcards"),
+  },
+  {
+    id: "nav-cadastro",
+    href: "/cadastro",
+    label: "Cadastro Rápido",
+    mobileLabel: "Cadastro",
+    icon: PlusCircle,
+    match: (pathname) => pathname.startsWith("/cadastro"),
+  },
+];
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const { dueFlashcardsCount } = useStudyStore();
+
+  return (
+    <div className="flex min-h-dvh flex-col">
+      {/* Top Header (full nav on tablet/desktop, compact brand bar on mobile) */}
+      <header className="fixed inset-x-0 top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-3 px-4 sm:h-16 sm:px-6">
+          <Link
+            href="/questoes"
+            className="flex shrink-0 items-center gap-2.5 text-slate-900 transition-opacity hover:opacity-85"
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-700 text-white shadow-xs">
+              <Stethoscope className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="leading-tight whitespace-nowrap">
+              <span className="block font-[family-name:var(--font-display)] text-sm font-semibold tracking-tight text-slate-900 sm:text-base">
+                Residência 2030
+              </span>
+              <span className="hidden text-[11px] text-slate-500 sm:block">
+                Estudo privado · FSRS
+              </span>
+            </div>
+          </Link>
+
+          {/* Tablet / Desktop Navigation */}
+          <nav
+            aria-label="Navegação principal"
+            className="hidden shrink-0 items-center gap-1 rounded-xl bg-slate-100/90 p-1 md:flex"
+          >
+            {NAV_ITEMS.map((item) => {
+              const active = item.match(pathname);
+              const Icon = item.icon;
+              const isFlashcards = item.href === "/flashcards";
+
+              return (
+                <Link
+                  key={item.href}
+                  id={item.id}
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap transition-all lg:px-3.5 ${
+                    active
+                      ? "bg-white text-teal-800 shadow-xs ring-1 ring-slate-200/80"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{item.label}</span>
+                  {isFlashcards && dueFlashcardsCount > 0 && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 font-mono text-[11px] leading-none font-semibold ${
+                        active
+                          ? "bg-teal-50 text-teal-700"
+                          : "bg-slate-200/80 text-slate-700"
+                      }`}
+                    >
+                      {dueFlashcardsCount}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
+          </nav>
+
+          {/* Subtle session mode badge */}
+          <div className="flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200/90 bg-slate-50 px-2.5 py-1 text-[11px] font-medium whitespace-nowrap text-slate-500 md:hidden lg:flex">
+            <span
+              className="h-1.5 w-1.5 rounded-full bg-teal-600"
+              aria-hidden="true"
+            />
+            <span>Preview local</span>
+          </div>
+        </div>
+      </header>
+
+      {/* Main content area with clear top spacing below fixed header and bottom spacing for mobile tab bar */}
+      <main className="mx-auto w-full max-w-4xl flex-1 px-4 pt-20 pb-24 sm:px-6 sm:pt-24 md:pb-12">
+        {children}
+      </main>
+
+      {/* Mobile Bottom Tab Bar */}
+      <nav
+        aria-label="Navegação móvel"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200/90 bg-white/95 backdrop-blur-md md:hidden"
+      >
+        <div className="mx-auto grid max-w-md grid-cols-3 px-2 py-1.5">
+          {NAV_ITEMS.map((item) => {
+            const active = item.match(pathname);
+            const Icon = item.icon;
+            const isFlashcards = item.href === "/flashcards";
+
+            return (
+              <Link
+                key={item.href}
+                id={`${item.id}-mobile`}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                className={`relative flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-xs font-medium transition-colors ${
+                  active
+                    ? "bg-teal-50/80 text-teal-800"
+                    : "text-slate-500 active:bg-slate-100"
+                }`}
+              >
+                <span className="relative">
+                  <Icon className="h-5 w-5" aria-hidden="true" />
+                  {isFlashcards && dueFlashcardsCount > 0 && (
+                    <span className="absolute -top-1.5 -right-3 flex h-4 min-w-4 items-center justify-center rounded-full bg-teal-700 px-1 font-mono text-[10px] font-semibold text-white">
+                      {dueFlashcardsCount}
+                    </span>
+                  )}
+                </span>
+                <span>{item.mobileLabel}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
+  );
+}

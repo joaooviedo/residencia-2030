@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: light;
   --background: #f6f8f9;
   --surface: #ffffff;
   --surface-subtle: #f1f5f9;
@@ -10,6 +11,8 @@
   --accent: #0f766e;
   --accent-hover: #115e59;
   --accent-soft: #f0fdfa;
+  --text-cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='24' viewBox='0 0 20 24'%3E%3Cpath d='M6 3h8M6 21h8M10 3v18' fill='none' stroke='%23ffffff' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M6 3h8M6 21h8M10 3v18' fill='none' stroke='%230f172a' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E")
+    10 12, text;
 }
 
 @theme inline {
@@ -25,6 +28,7 @@
 }
 
 html {
+  color-scheme: light;
   background-color: var(--background);
   color: var(--foreground);
   -webkit-tap-highlight-color: transparent;
@@ -35,6 +39,24 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans);
   text-rendering: optimizeLegibility;
+}
+
+/* Cursor de texto escuro com halo branco para manter alto contraste no Windows/Chrome */
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(
+    [type="button"]
+  ):not([type="submit"]):not([type="range"]),
+textarea {
+  cursor: var(--text-cursor);
+  caret-color: var(--accent);
+}
+
+:where(p, h1, h2, h3, h4, li, blockquote, code, pre):not(
+    button *,
+    a *,
+    [role="button"] *,
+    label *
+  ) {
+  cursor: var(--text-cursor);
 }
 
 h1,

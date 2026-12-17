@@ -6,6 +6,7 @@ import {
   type Schema,
 } from "@google/genai";
 import { NextResponse } from "next/server";
+import { normalizeQuestionNumber } from "@/lib/questionNumber";
 import { createClient } from "@/lib/supabase/server";
 import {
   MAX_IMPORT_UPLOAD_BYTES,
@@ -104,7 +105,7 @@ function buildResponseSchema(includeFlashcard: boolean): Schema {
     numero_questao: {
       type: Type.STRING,
       description:
-        "Número original da questão na prova (ex.: '1', '14', 'Q22'), usado para cruzar com o gabarito.",
+        "Número original da questão na prova de origem quando existir (ex.: '1', '14', '42'), usado tanto para preservar a numeração da prova quanto para cruzar com o gabarito. Deixe vazio apenas se não houver número na fonte.",
     },
     anulada: {
       type: Type.BOOLEAN,
@@ -412,7 +413,7 @@ export async function POST(request: Request) {
         : "Sua tarefa é extrair TODAS as questões objetivas de múltipla escolha do material enviado e retornar estritamente o JSON no schema definido.",
       "",
       "REGRAS OBRIGATÓRIAS:",
-      "1. Extraia o enunciado completo e limpo e exatamente 4 ou 5 alternativas (sem repetir 'A)', 'B)', 'C)' no início de cada string).",
+      "1. Extraia o enunciado completo e limpo e exatamente 4 ou 5 alternativas (sem repetir 'A)', 'B)', 'C)' no início de cada string). Sempre que a prova/texto informar o número original da questão, preencha `numero_questao` apenas com esse número (ex.: '1', '14', '42') e remova o número do início do enunciado.",
       "2. GABARITO E ANULADAS:",
       "   - Se houver um Gabarito Definitivo (em PDF e/ou texto), cruze rigorosamente pelo número da questão (`numero_questao`) para preencher `correta_index` (0=A, 1=B, 2=C, 3=D, 4=E).",
       "   - Se o gabarito definitivo marcar a questão como ANULADA, NULA, X, * ou cancelada, defina `anulada: true` e `correta_index: 0` (e cite que foi anulada na explicação).",
@@ -573,14 +574,15 @@ export async function POST(request: Request) {
         }
       }
 
-      const questionNumber =
+      const questionNumber = normalizeQuestionNumber(
         item.numero_questao !== undefined && item.numero_questao !== null
-          ? String(item.numero_questao).trim()
-          : undefined;
+          ? String(item.numero_questao)
+          : undefined
+      );
 
       drafts.push({
         tempId: `draft-${Date.now()}-${index}`,
-        questionNumber: questionNumber || undefined,
+        questionNumber,
         selected: !isAnnulled,
         isAnnulled,
         statement,

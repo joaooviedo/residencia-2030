@@ -16,6 +16,10 @@ import {
 import { TagBadge } from "@/components/Badges";
 import { useStudyStore } from "@/context/StudyStoreContext";
 import {
+  formatQuestionNumberLabel,
+  normalizeQuestionNumber,
+} from "@/lib/questionNumber";
+import {
   GRANDE_AREAS,
   KNOWLEDGE_TAG_META,
   OPTION_LETTERS,
@@ -38,6 +42,7 @@ export function QuickAddForm() {
   // Question fields
   const [banca, setBanca] = useState("");
   const [ano, setAno] = useState("");
+  const [questionNumber, setQuestionNumber] = useState("");
   const [selectedSpecialty, setSelectedSpecialty] = useState("");
   const [selectedTopicId, setSelectedTopicId] = useState("");
   const [manualSubtema, setManualSubtema] = useState("");
@@ -180,6 +185,7 @@ export function QuickAddForm() {
           explanation: explanation.trim() || undefined,
           banca: banca.trim() || undefined,
           ano: parsedYear,
+          questionNumber: normalizeQuestionNumber(questionNumber),
           specialty: resolvedSpecialty,
           topicId: matchedTopic?.id,
           subtema: resolvedSubtema,
@@ -192,6 +198,7 @@ export function QuickAddForm() {
         setExplanation("");
         setBanca("");
         setAno("");
+        setQuestionNumber("");
         setSelectedSpecialty("");
         setSelectedTopicId("");
         setManualSubtema("");
@@ -486,7 +493,7 @@ export function QuickAddForm() {
               </div>
             )}
 
-            {/* Metadata row: Banca, Ano, optional Manual Subtema / Tags extras */}
+            {/* Metadata row: Banca, Ano, Nº na prova */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label
@@ -527,6 +534,31 @@ export function QuickAddForm() {
 
               <div>
                 <label
+                  htmlFor="input-question-number"
+                  className="block text-xs font-medium text-slate-600"
+                >
+                  Nº na prova <span className="text-slate-400">(opcional)</span>
+                </label>
+                <input
+                  id="input-question-number"
+                  type="text"
+                  inputMode="numeric"
+                  value={questionNumber}
+                  onChange={(e) => setQuestionNumber(e.target.value)}
+                  placeholder="Ex.: 14"
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-sm text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Secondary metadata row: Tags extras (+ Subtema manual when shown) */}
+            <div
+              className={`grid grid-cols-1 gap-3 ${
+                showManualSubtemaInput ? "sm:grid-cols-2" : ""
+              }`}
+            >
+              <div>
+                <label
                   htmlFor="input-extra-tags"
                   className="block text-xs font-medium text-slate-600"
                 >
@@ -541,27 +573,27 @@ export function QuickAddForm() {
                   className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15 focus:outline-none"
                 />
               </div>
-            </div>
 
-            {showManualSubtemaInput && (
-              <div>
-                <label
-                  htmlFor="input-subtema"
-                  className="block text-xs font-medium text-slate-600"
-                >
-                  Subtema manual{" "}
-                  <span className="text-slate-400">(opcional)</span>
-                </label>
-                <input
-                  id="input-subtema"
-                  type="text"
-                  value={manualSubtema}
-                  onChange={(e) => setManualSubtema(e.target.value)}
-                  placeholder="Ex.: Insuficiência Cardíaca"
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15 focus:outline-none"
-                />
-              </div>
-            )}
+              {showManualSubtemaInput && (
+                <div>
+                  <label
+                    htmlFor="input-subtema"
+                    className="block text-xs font-medium text-slate-600"
+                  >
+                    Subtema manual{" "}
+                    <span className="text-slate-400">(opcional)</span>
+                  </label>
+                  <input
+                    id="input-subtema"
+                    type="text"
+                    value={manualSubtema}
+                    onChange={(e) => setManualSubtema(e.target.value)}
+                    placeholder="Ex.: Insuficiência Cardíaca"
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15 focus:outline-none"
+                  />
+                </div>
+              )}
+            </div>
 
             {/* Enunciado */}
             <div>
@@ -728,7 +760,14 @@ export function QuickAddForm() {
               >
                 <option value="">Sem vínculo com questão</option>
                 {questions.map((q) => {
-                  const prefix = [q.banca, q.ano, q.subtema]
+                  const prefix = [
+                    q.banca,
+                    q.ano,
+                    q.questionNumber
+                      ? formatQuestionNumberLabel(q.questionNumber)
+                      : undefined,
+                    q.subtema,
+                  ]
                     .filter(Boolean)
                     .join(" · ");
                   const snippet =

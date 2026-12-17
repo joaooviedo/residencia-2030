@@ -22,6 +22,7 @@ import {
   isCardReadyForSession,
   type RatingPreview,
 } from "@/lib/fsrs";
+import { formatQuestionNumberLabel } from "@/lib/questionNumber";
 import {
   GRANDE_AREAS,
   KNOWLEDGE_TAG_META,
@@ -285,9 +286,18 @@ export function FlashcardReview() {
                   <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-500">
                     <Link2 className="h-3 w-3 text-slate-400" />
                     <span>
-                      {[sourceQuestion.banca, sourceQuestion.ano]
+                      {[
+                        [sourceQuestion.banca, sourceQuestion.ano]
+                          .filter(Boolean)
+                          .join(" "),
+                        sourceQuestion.questionNumber
+                          ? formatQuestionNumberLabel(
+                              sourceQuestion.questionNumber
+                            )
+                          : undefined,
+                      ]
                         .filter(Boolean)
-                        .join(" ") || "Questão vinculada"}
+                        .join(" · ") || "Questão vinculada"}
                     </span>
                   </span>
                 )}

@@ -6,6 +6,7 @@ import {
   deserializeFsrsCard,
   serializeFsrsCard,
 } from "@/lib/fsrs";
+import { normalizeQuestionNumber } from "@/lib/questionNumber";
 import {
   GRANDE_AREAS,
   type Flashcard,
@@ -34,6 +35,7 @@ interface QuestionRow {
   subtema: string | null;
   banca: string | null;
   ano: number | null;
+  numero_questao?: string | null;
   enunciado: string;
   alternativas: unknown;
   correta_index: number;
@@ -74,7 +76,24 @@ interface QuestionAttemptRow {
 }
 
 const QUESTION_SELECT_COLUMNS =
+  "id, grande_area, especialidade, topic_id, subtema, banca, ano, numero_questao, enunciado, alternativas, correta_index, explicacao, tag, tags_extras, created_by, created_at";
+
+const QUESTION_SELECT_COLUMNS_LEGACY =
   "id, grande_area, especialidade, topic_id, subtema, banca, ano, enunciado, alternativas, correta_index, explicacao, tag, tags_extras, created_by, created_at";
+
+function isMissingQuestionNumberColumnError(
+  error: { code?: string; message?: string } | null
+): boolean {
+  if (!error) return false;
+  const msg = (error.message ?? "").toLowerCase();
+  return (
+    msg.includes("numero_questao") &&
+    (error.code === "42703" ||
+      error.code === "PGRST204" ||
+      msg.includes("does not exist") ||
+      msg.includes("schema cache"))
+  );
+}
 
 function normalizeArea(value: string): GrandeArea {
   return (GRANDE_AREAS as readonly string[]).includes(value)
@@ -130,6 +149,7 @@ function mapQuestionRow(
     explanation: row.explicacao ?? undefined,
     banca: row.banca ?? undefined,
     ano: row.ano ?? undefined,
+    questionNumber: normalizeQuestionNumber(row.numero_questao),
     specialty: row.especialidade ?? linkedTopic?.specialty ?? undefined,
     topicId: row.topic_id ?? undefined,
     subtema: row.subtema ?? linkedTopic?.name ?? undefined,
@@ -215,11 +235,23 @@ export async function fetchStudyData(
         .order("created_at", { ascending: false }),
     ]);
 
+  let resolvedQuestionsRes: { data: unknown[] | null; error: { code?: string; message: string } | null } =
+    questionsRes;
+
+  if (isMissingQuestionNumberColumnError(resolvedQuestionsRes.error)) {
+    resolvedQuestionsRes = await supabase
+      .from("questions")
+      .select(QUESTION_SELECT_COLUMNS_LEGACY)
+      .order("created_at", { ascending: false });
+  }
+
   if (topicsRes.error) {
     throw new Error(`Erro ao carregar tópicos: ${topicsRes.error.message}`);
   }
-  if (questionsRes.error) {
-    throw new Error(`Erro ao carregar questões: ${questionsRes.error.message}`);
+  if (resolvedQuestionsRes.error) {
+    throw new Error(
+      `Erro ao carregar questões: ${resolvedQuestionsRes.error.message}`
+    );
   }
   if (flashcardsRes.error) {
     throw new Error(
@@ -275,8 +307,8 @@ export async function fetchStudyData(
     }
   }
 
-  const questions = ((questionsRes.data ?? []) as QuestionRow[]).map((row) =>
-    mapQuestionRow(row, topicsById)
+  const questions = ((resolvedQuestionsRes.data ?? []) as QuestionRow[]).map(
+    (row) => mapQuestionRow(row, topicsById)
   );
   const flashcards = ((flashcardsRes.data ?? []) as FlashcardRow[]).map((row) =>
     mapFlashcardRow(row, progressMap.get(row.id))
@@ -358,34 +390,62 @@ export async function insertQuestion(
   const cleanedExtraTags = (input.extraTags ?? [])
     .map((tag) => tag.trim())
     .filter((tag) => tag.length > 0);
+  const normalizedQuestionNumber = normalizeQuestionNumber(input.questionNumber);
 
-  const { data, error } = await supabase
+  const basePayload = {
+    grande_area: input.area,
+    especialidade: input.specialty?.trim() || null,
+    topic_id: input.topicId || null,
+    subtema: input.subtema?.trim() || null,
+    banca: input.banca?.trim() || null,
+    ano: input.ano ?? null,
+    enunciado: input.statement.trim(),
+    alternativas: input.options.map((opt) => opt.trim()),
+    correta_index: input.correctIndex,
+    explicacao: input.explanation?.trim() || null,
+    tag: input.tag,
+    tags_extras: cleanedExtraTags.length > 0 ? cleanedExtraTags : [],
+    created_by: userId,
+  };
+
+  const initialRes = await supabase
     .from("questions")
     .insert({
-      grande_area: input.area,
-      especialidade: input.specialty?.trim() || null,
-      topic_id: input.topicId || null,
-      subtema: input.subtema?.trim() || null,
-      banca: input.banca?.trim() || null,
-      ano: input.ano ?? null,
-      enunciado: input.statement.trim(),
-      alternativas: input.options.map((opt) => opt.trim()),
-      correta_index: input.correctIndex,
-      explicacao: input.explanation?.trim() || null,
-      tag: input.tag,
-      tags_extras: cleanedExtraTags.length > 0 ? cleanedExtraTags : [],
-      created_by: userId,
+      ...basePayload,
+      numero_questao: normalizedQuestionNumber ?? null,
     })
     .select(QUESTION_SELECT_COLUMNS)
     .single();
 
-  if (error || !data) {
+  if (isMissingQuestionNumberColumnError(initialRes.error)) {
+    if (normalizedQuestionNumber) {
+      throw new Error(
+        "A coluna numero_questao ainda não foi criada na tabela public.questions no Supabase. Execute: ALTER TABLE public.questions ADD COLUMN IF NOT EXISTS numero_questao text;"
+      );
+    }
+
+    const legacyRes = await supabase
+      .from("questions")
+      .insert(basePayload)
+      .select(QUESTION_SELECT_COLUMNS_LEGACY)
+      .single();
+
+    if (legacyRes.error || !legacyRes.data) {
+      throw new Error(
+        `Erro ao salvar questão: ${legacyRes.error?.message ?? "resposta vazia"}`
+      );
+    }
+
+    return mapQuestionRow(legacyRes.data as QuestionRow);
+  }
+
+  if (initialRes.error || !initialRes.data) {
     throw new Error(
-      `Erro ao salvar questão: ${error?.message ?? "resposta vazia"}`
+      `Erro ao salvar questão: ${initialRes.error?.message ?? "resposta vazia"}`
     );
   }
 
-  return mapQuestionRow(data as QuestionRow);
+  return mapQuestionRow(initialRes.data as QuestionRow);
 }
 
 export async function insertFlashcard(

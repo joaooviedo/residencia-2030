@@ -20,6 +20,10 @@ import { AreaBadge, TagBadge } from "@/components/Badges";
 import { useStudyStore } from "@/context/StudyStoreContext";
 import { getNeverCorrectQuestionIds } from "@/lib/analytics";
 import {
+  compareQuestionNumbers,
+  formatQuestionNumberLabel,
+} from "@/lib/questionNumber";
+import {
   GRANDE_AREAS,
   OPTION_LETTERS,
   type GrandeArea,
@@ -209,7 +213,7 @@ function QuestionBankContent() {
     const multiTopicSet =
       multiTopicIds.length > 0 ? new Set(multiTopicIds) : null;
 
-    return questions.filter((q) => {
+    const filtered = questions.filter((q) => {
       if (selectedArea !== "Todas" && q.area !== selectedArea) return false;
 
       if (selectedBanca !== "Todas") {
@@ -254,6 +258,22 @@ function QuestionBankContent() {
 
       return true;
     });
+
+    // When viewing a specific exam/banca, preserve the original exam order (ano DESC, Q01 -> Q100)
+    if (selectedBanca !== "Todas") {
+      return [...filtered].sort((a, b) => {
+        const yearDiff = (b.ano ?? -1) - (a.ano ?? -1);
+        if (yearDiff !== 0) return yearDiff;
+        const numDiff = compareQuestionNumbers(
+          a.questionNumber,
+          b.questionNumber
+        );
+        if (numDiff !== 0) return numDiff;
+        return b.createdAt.localeCompare(a.createdAt);
+      });
+    }
+
+    return filtered;
   }, [
     questions,
     selectedArea,
@@ -803,9 +823,21 @@ function QuestionCard({
       {/* Card Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-xs font-medium text-slate-400">
-            #{String(displayNumber).padStart(2, "0")}
-          </span>
+          {question.questionNumber ? (
+            <span
+              title={`Questão ${question.questionNumber} na prova de origem`}
+              className="rounded-md border border-teal-200/80 bg-teal-50/70 px-1.5 py-0.5 font-mono text-xs font-semibold text-teal-800"
+            >
+              {formatQuestionNumberLabel(question.questionNumber)}
+            </span>
+          ) : (
+            <span
+              title="Numeração sequencial da lista"
+              className="font-mono text-xs font-medium text-slate-400"
+            >
+              #{String(displayNumber).padStart(2, "0")}
+            </span>
+          )}
           <AreaBadge area={question.area} />
           {metaParts.length > 0 && (
             <span className="text-xs font-medium text-slate-500">

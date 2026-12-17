@@ -41,6 +41,7 @@ export interface Question {
   explanation?: string;
   banca?: string;
   ano?: number;
+  questionNumber?: string;
   specialty?: string;
   topicId?: string;
   subtema?: string;
@@ -68,6 +69,7 @@ export interface NewQuestionInput {
   explanation?: string;
   banca?: string;
   ano?: number;
+  questionNumber?: string;
   specialty?: string;
   topicId?: string;
   subtema?: string;

@@ -21,6 +21,10 @@ import {
 import { TagBadge } from "@/components/Badges";
 import { useStudyStore } from "@/context/StudyStoreContext";
 import {
+  formatQuestionNumberLabel,
+  normalizeQuestionNumber,
+} from "@/lib/questionNumber";
+import {
   MAX_IMPORT_UPLOAD_BYTES,
   type ImportQuestionsApiResponse,
   type ImportedQuestionDraft,
@@ -272,6 +276,7 @@ export function ImportQuestionsFlow() {
           explanation: draft.explanation.trim() || undefined,
           banca: draft.banca.trim() || undefined,
           ano: draft.ano,
+          questionNumber: normalizeQuestionNumber(draft.questionNumber),
           specialty: draft.specialty.trim() || undefined,
           topicId: draft.topicId || undefined,
           subtema: draft.subtema.trim() || undefined,
@@ -1018,9 +1023,26 @@ function DraftQuestionCard({
             />
             <span className="font-mono text-xs font-semibold text-slate-700">
               {draft.questionNumber
-                ? `Q${draft.questionNumber.replace(/^q/i, "")}`
+                ? formatQuestionNumberLabel(draft.questionNumber)
                 : `#${String(index + 1).padStart(2, "0")}`}
             </span>
+          </label>
+
+          <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2 py-1 text-[11px] font-medium text-slate-500">
+            <span>Nº prova:</span>
+            <input
+              type="text"
+              value={draft.questionNumber ?? ""}
+              onChange={(e) =>
+                onChange((prev) => ({
+                  ...prev,
+                  questionNumber: e.target.value,
+                }))
+              }
+              placeholder="—"
+              aria-label="Número original da questão na prova"
+              className="w-12 bg-transparent font-mono text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none"
+            />
           </label>
 
           {draft.isAnnulled && (

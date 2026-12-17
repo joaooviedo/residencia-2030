@@ -31,6 +31,12 @@ export interface QuestionAttempt {
   createdAt: string;
 }
 
+export interface QuestionNote {
+  questionId: string;
+  content: string;
+  updatedAt: string;
+}
+
 export interface Question {
   id: string;
   area: GrandeArea;

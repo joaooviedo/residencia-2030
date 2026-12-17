@@ -24,6 +24,7 @@ import {
 import { AreaBadge, TagBadge } from "@/components/Badges";
 import { EditQuestionModal } from "@/components/EditQuestionModal";
 import { QuestionImageGallery } from "@/components/QuestionImageGallery";
+import { QuestionPersonalNote } from "@/components/QuestionPersonalNote";
 import { useStudyStore } from "@/context/StudyStoreContext";
 import {
   buildQuestionAttemptStatusIndex,
@@ -40,9 +41,12 @@ import {
 import {
   GRANDE_AREAS,
   OPTION_LETTERS,
+  type Flashcard,
   type GrandeArea,
   type KnowledgeTag,
+  type NewFlashcardInput,
   type Question,
+  type QuestionNote,
 } from "@/types/study";
 
 type AreaFilter = "Todas" | GrandeArea;
@@ -105,6 +109,7 @@ function QuestionBankContent() {
   const {
     topics,
     questions,
+    questionNotes,
     flashcards,
     answers,
     attempts,
@@ -117,6 +122,8 @@ function QuestionBankContent() {
     resetQuestionAnswer,
     updateQuestion,
     deleteQuestion,
+    saveQuestionNote,
+    addFlashcard,
   } = useStudyStore();
 
   const initialArea = parseAreaParam(searchParams.get("area"));
@@ -315,7 +322,14 @@ function QuestionBankContent() {
       if (selectedTag !== "todas" && q.tag !== selectedTag) return false;
 
       if (searchTokens.length > 0) {
-        if (!matchesQuestionSearch(q, searchTokens, linkedTopic)) {
+        if (
+          !matchesQuestionSearch(
+            q,
+            searchTokens,
+            linkedTopic,
+            questionNotes[q.id]?.content
+          )
+        ) {
           return false;
         }
       }
@@ -324,6 +338,7 @@ function QuestionBankContent() {
     });
   }, [
     questions,
+    questionNotes,
     selectedArea,
     selectedBanca,
     selectedYear,
@@ -961,6 +976,7 @@ function QuestionBankContent() {
               key={question.id}
               question={question}
               displayNumber={index + 1}
+              savedNote={questionNotes[question.id]}
               linkedFlashcardsCount={
                 linkedFlashcardsCountByQuestionId.get(question.id) ?? 0
               }
@@ -971,6 +987,8 @@ function QuestionBankContent() {
               onReset={() => resetQuestionAnswer(question.id)}
               onEdit={() => setEditingQuestionId(question.id)}
               onDelete={() => deleteQuestion(question.id)}
+              onSaveNote={saveQuestionNote}
+              onCreateFlashcard={addFlashcard}
             />
           ))}
         </div>
@@ -992,21 +1010,30 @@ function QuestionBankContent() {
 function QuestionCard({
   question,
   displayNumber,
+  savedNote,
   linkedFlashcardsCount,
   selectedOption,
   onSelectOption,
   onReset,
   onEdit,
   onDelete,
+  onSaveNote,
+  onCreateFlashcard,
 }: {
   question: Question;
   displayNumber: number;
+  savedNote?: QuestionNote;
   linkedFlashcardsCount: number;
   selectedOption: number | undefined;
   onSelectOption: (index: number) => void;
   onReset: () => void;
   onEdit: () => void;
   onDelete: () => Promise<void>;
+  onSaveNote: (
+    questionId: string,
+    content: string
+  ) => Promise<QuestionNote | null>;
+  onCreateFlashcard: (input: NewFlashcardInput) => Promise<Flashcard>;
 }) {
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -1377,6 +1404,14 @@ function QuestionCard({
           )}
         </div>
       )}
+
+      {/* Discreet Personal Note + Turn into Flashcard */}
+      <QuestionPersonalNote
+        question={question}
+        savedNote={savedNote}
+        onSaveNote={onSaveNote}
+        onCreateFlashcard={onCreateFlashcard}
+      />
     </article>
   );
 }

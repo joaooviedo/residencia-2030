@@ -34,7 +34,8 @@ export function tokenizeSearchQuery(query: string): string[] {
 export function matchesQuestionSearch(
   question: Question,
   tokens: string[],
-  linkedTopic?: Topic
+  linkedTopic?: Topic,
+  personalNote?: string
 ): boolean {
   if (tokens.length === 0) return true;
 
@@ -57,6 +58,7 @@ export function matchesQuestionSearch(
       linkedTopic?.name ?? "",
       question.extraTags?.join(" ") ?? "",
       question.tag,
+      personalNote ?? "",
     ].join(" ")
   );
 

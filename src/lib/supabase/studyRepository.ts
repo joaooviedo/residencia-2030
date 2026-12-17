@@ -16,6 +16,7 @@ import {
   type NewQuestionInput,
   type Question,
   type QuestionAttempt,
+  type QuestionNote,
   type QuestionOptions,
   type Topic,
   type UpdateQuestionInput,
@@ -77,6 +78,14 @@ interface QuestionAttemptRow {
   created_at: string;
 }
 
+interface QuestionNoteRow {
+  id: string;
+  user_id: string;
+  question_id: string;
+  content: string;
+  updated_at: string;
+}
+
 const QUESTION_SELECT_COLUMNS =
   "id, grande_area, especialidade, topic_id, subtema, banca, ano, numero_questao, imagens, enunciado, alternativas, correta_index, explicacao, tag, tags_extras, created_by, created_at";
 
@@ -98,6 +107,22 @@ function isMissingColumnError(
       error.code === "PGRST204" ||
       msg.includes("does not exist") ||
       msg.includes("schema cache"))
+  );
+}
+
+function isMissingTableError(
+  error: { code?: string; message?: string } | null,
+  tableName: string
+): boolean {
+  if (!error) return false;
+  const msg = (error.message ?? "").toLowerCase();
+  return (
+    msg.includes(tableName.toLowerCase()) &&
+    (error.code === "42P01" ||
+      error.code === "PGRST205" ||
+      msg.includes("does not exist") ||
+      msg.includes("schema cache") ||
+      msg.includes("could not find the table"))
   );
 }
 
@@ -217,6 +242,7 @@ function mapAttemptRow(row: QuestionAttemptRow): QuestionAttempt {
 export interface LoadedStudyData {
   topics: Topic[];
   questions: Question[];
+  questionNotes: Record<string, QuestionNote>;
   flashcards: Flashcard[];
   answers: Record<string, number>;
   attempts: QuestionAttempt[];
@@ -227,8 +253,14 @@ export async function fetchStudyData(
   supabase: SupabaseClient,
   userId: string
 ): Promise<LoadedStudyData> {
-  const [topicsRes, questionsRes, flashcardsRes, progressRes, attemptsRes] =
-    await Promise.all([
+  const [
+    topicsRes,
+    questionsRes,
+    flashcardsRes,
+    progressRes,
+    attemptsRes,
+    notesRes,
+  ] = await Promise.all([
       supabase
         .from("topics")
         .select("id, grande_area, especialidade, nome")
@@ -254,6 +286,10 @@ export async function fetchStudyData(
         .select("id, user_id, question_id, selected_index, is_correct, created_at")
         .eq("user_id", userId)
         .order("created_at", { ascending: false }),
+      supabase
+        .from("question_notes")
+        .select("id, user_id, question_id, content, updated_at")
+        .eq("user_id", userId),
     ]);
 
   let resolvedQuestionsRes: { data: unknown[] | null; error: { code?: string; message: string } | null } =
@@ -294,6 +330,11 @@ export async function fetchStudyData(
   if (attemptsRes.error) {
     throw new Error(
       `Erro ao carregar respostas: ${attemptsRes.error.message}`
+    );
+  }
+  if (notesRes.error && !isMissingTableError(notesRes.error, "question_notes")) {
+    throw new Error(
+      `Erro ao carregar anotações pessoais: ${notesRes.error.message}`
     );
   }
 
@@ -342,9 +383,24 @@ export async function fetchStudyData(
     mapFlashcardRow(row, progressMap.get(row.id))
   );
 
+  const questionNotes: Record<string, QuestionNote> = {};
+  if (!notesRes.error) {
+    for (const row of (notesRes.data ?? []) as QuestionNoteRow[]) {
+      const trimmed = row.content.trim();
+      if (trimmed) {
+        questionNotes[row.question_id] = {
+          questionId: row.question_id,
+          content: trimmed,
+          updatedAt: row.updated_at,
+        };
+      }
+    }
+  }
+
   return {
     topics,
     questions,
+    questionNotes,
     flashcards,
     answers: latestAnswers,
     attempts,
@@ -379,6 +435,64 @@ export async function insertQuestionAttempt(
   }
 
   return mapAttemptRow(data as QuestionAttemptRow);
+}
+
+export async function upsertQuestionNote(
+  supabase: SupabaseClient,
+  params: {
+    userId: string;
+    questionId: string;
+    content: string;
+  }
+): Promise<QuestionNote | null> {
+  const trimmed = params.content.trim();
+
+  if (!trimmed) {
+    const { error } = await supabase
+      .from("question_notes")
+      .delete()
+      .eq("user_id", params.userId)
+      .eq("question_id", params.questionId);
+
+    if (error && !isMissingTableError(error, "question_notes")) {
+      throw new Error(`Erro ao apagar anotação pessoal: ${error.message}`);
+    }
+    return null;
+  }
+
+  const updatedAt = new Date().toISOString();
+  const { data, error } = await supabase
+    .from("question_notes")
+    .upsert(
+      {
+        user_id: params.userId,
+        question_id: params.questionId,
+        content: trimmed,
+        updated_at: updatedAt,
+      },
+      { onConflict: "user_id,question_id" }
+    )
+    .select("id, user_id, question_id, content, updated_at")
+    .single();
+
+  if (isMissingTableError(error, "question_notes")) {
+    throw new Error(
+      "A tabela public.question_notes ainda não foi criada no Supabase. Execute o SQL de migração de anotações pessoais no SQL Editor."
+    );
+  }
+
+  if (error || !data) {
+    throw new Error(
+      `Erro ao salvar anotação pessoal: ${error?.message ?? "resposta vazia"}`
+    );
+  }
+
+  const row = data as QuestionNoteRow;
+  return {
+    questionId: row.question_id,
+    content: row.content,
+    updatedAt: row.updated_at,
+  };
 }
 
 export async function upsertFlashcardProgress(

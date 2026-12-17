@@ -33,6 +33,7 @@ import {
   seedInitialStudyData,
   updateQuestion as updateQuestionInDb,
   upsertFlashcardProgress,
+  upsertQuestionNote,
 } from "@/lib/supabase/studyRepository";
 import type {
   Flashcard,
@@ -41,6 +42,7 @@ import type {
   NewQuestionInput,
   Question,
   QuestionAttempt,
+  QuestionNote,
   Topic,
   UpdateQuestionInput,
 } from "@/types/study";
@@ -52,6 +54,7 @@ interface StudyStoreValue {
   error: string | null;
   topics: Topic[];
   questions: Question[];
+  questionNotes: Record<string, QuestionNote>;
   answers: Record<string, number>;
   attempts: QuestionAttempt[];
   flashcards: Flashcard[];
@@ -73,6 +76,10 @@ interface StudyStoreValue {
     input: UpdateQuestionInput
   ) => Promise<Question>;
   deleteQuestion: (questionId: string) => Promise<void>;
+  saveQuestionNote: (
+    questionId: string,
+    content: string
+  ) => Promise<QuestionNote | null>;
   uploadQuestionImage: (file: File) => Promise<UploadedQuestionImage>;
   removeUploadedImages: (urls: string[]) => Promise<void>;
   addFlashcard: (input: NewFlashcardInput) => Promise<Flashcard>;
@@ -90,6 +97,9 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
 
   const [topics, setTopics] = useState<Topic[]>([]);
   const [questions, setQuestions] = useState<Question[]>([]);
+  const [questionNotes, setQuestionNotes] = useState<
+    Record<string, QuestionNote>
+  >({});
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [attempts, setAttempts] = useState<QuestionAttempt[]>([]);
   const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
@@ -105,6 +115,7 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
       if (!activeUser) {
         setTopics([]);
         setQuestions([]);
+        setQuestionNotes({});
         setFlashcards([]);
         setAnswers({});
         setAttempts([]);
@@ -122,6 +133,7 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
         const data = await fetchStudyData(supabase, activeUser.id);
         setTopics(data.topics);
         setQuestions(data.questions);
+        setQuestionNotes(data.questionNotes);
         setFlashcards(data.flashcards);
         setAnswers(data.answers);
         setAttempts(data.attempts);
@@ -190,6 +202,7 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setTopics([]);
     setQuestions([]);
+    setQuestionNotes({});
     setFlashcards([]);
     setAnswers({});
     setAttempts([]);
@@ -385,6 +398,12 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
       }
 
       setQuestions((prev) => prev.filter((q) => q.id !== questionId));
+      setQuestionNotes((prev) => {
+        if (!(questionId in prev)) return prev;
+        const next = { ...prev };
+        delete next[questionId];
+        return next;
+      });
       setAnswers((prev) => {
         if (!(questionId in prev)) return prev;
         const next = { ...prev };
@@ -401,6 +420,41 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
       );
     },
     [questions, supabase, user]
+  );
+
+  const saveQuestionNote = useCallback(
+    async (
+      questionId: string,
+      content: string
+    ): Promise<QuestionNote | null> => {
+      if (!user) {
+        throw new Error(
+          "Você precisa estar autenticado para salvar anotações pessoais."
+        );
+      }
+
+      const saved = await upsertQuestionNote(supabase, {
+        userId: user.id,
+        questionId,
+        content,
+      });
+
+      setQuestionNotes((prev) => {
+        if (!saved) {
+          if (!(questionId in prev)) return prev;
+          const next = { ...prev };
+          delete next[questionId];
+          return next;
+        }
+        return {
+          ...prev,
+          [questionId]: saved,
+        };
+      });
+
+      return saved;
+    },
+    [supabase, user]
   );
 
   const uploadQuestionImage = useCallback(
@@ -469,6 +523,7 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
       error,
       topics,
       questions,
+      questionNotes,
       answers,
       attempts,
       flashcards,
@@ -487,6 +542,7 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
       addQuestion,
       updateQuestion,
       deleteQuestion,
+      saveQuestionNote,
       uploadQuestionImage,
       removeUploadedImages,
       addFlashcard,
@@ -498,6 +554,7 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
       error,
       topics,
       questions,
+      questionNotes,
       answers,
       attempts,
       flashcards,
@@ -516,6 +573,7 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
       addQuestion,
       updateQuestion,
       deleteQuestion,
+      saveQuestionNote,
       uploadQuestionImage,
       removeUploadedImages,
       addFlashcard,

@@ -13,6 +13,7 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  Scissors,
   Search,
   SlidersHorizontal,
   Target,
@@ -1010,9 +1011,30 @@ function QuestionCard({
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [eliminatedIndices, setEliminatedIndices] = useState<Set<number>>(
+    () => new Set()
+  );
 
   const isAnswered = selectedOption !== undefined;
   const isCorrect = isAnswered && selectedOption === question.correctIndex;
+
+  const toggleEliminated = (idx: number) => {
+    if (isAnswered) return;
+    setEliminatedIndices((prev) => {
+      const next = new Set(prev);
+      if (next.has(idx)) {
+        next.delete(idx);
+      } else {
+        next.add(idx);
+      }
+      return next;
+    });
+  };
+
+  const handleResetClick = () => {
+    setEliminatedIndices(new Set());
+    onReset();
+  };
 
   const handleConfirmDelete = async () => {
     setDeleteError(null);
@@ -1185,6 +1207,7 @@ function QuestionCard({
           const letter = OPTION_LETTERS[idx] ?? String(idx + 1);
           const isThisCorrect = idx === question.correctIndex;
           const isThisSelected = selectedOption === idx;
+          const isEliminated = eliminatedIndices.has(idx);
 
           let containerStyle =
             "border-slate-200 bg-white text-slate-700 hover:border-teal-400/80 hover:bg-teal-50/35";
@@ -1204,40 +1227,110 @@ function QuestionCard({
                 "border-slate-200/70 bg-slate-50/50 text-slate-500 opacity-75";
               letterStyle = "border-slate-200 bg-white text-slate-400";
             }
+          } else if (isEliminated) {
+            containerStyle =
+              "border-slate-200/80 bg-slate-50/75 text-slate-400 hover:border-slate-300 hover:bg-slate-100/70";
+            letterStyle =
+              "border-slate-200 bg-white text-slate-400 line-through";
           }
 
+          const showStrikeText =
+            isEliminated && (!isAnswered || (!isThisCorrect && !isThisSelected));
+
           return (
-            <button
+            <div
               key={`${question.id}-opt-${idx}`}
-              id={`question-${question.id}-opt-${letter.toLowerCase()}`}
-              type="button"
-              disabled={isAnswered}
-              onClick={() => onSelectOption(idx)}
-              className={`group flex min-h-[50px] w-full items-start gap-3 rounded-xl border px-3.5 py-3 text-left text-sm transition-all sm:px-4 ${
-                isAnswered ? "cursor-default" : "cursor-pointer"
-              } ${containerStyle}`}
+              onContextMenu={(event) => {
+                if (!isAnswered) {
+                  event.preventDefault();
+                  toggleEliminated(idx);
+                }
+              }}
+              className="group/opt flex items-stretch gap-1.5"
             >
-              <span
-                className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border font-mono text-xs font-semibold transition-colors ${letterStyle}`}
+              <button
+                id={`question-${question.id}-opt-${letter.toLowerCase()}`}
+                type="button"
+                disabled={isAnswered}
+                onClick={() => onSelectOption(idx)}
+                className={`group flex min-h-[50px] flex-1 items-start gap-3 rounded-xl border px-3.5 py-3 text-left text-sm transition-all sm:px-4 ${
+                  isAnswered ? "cursor-default" : "cursor-pointer"
+                } ${containerStyle}`}
               >
-                {letter}
-              </span>
-              <span className="flex-1 leading-relaxed">{optionText}</span>
-              {isAnswered && isThisCorrect && (
-                <CheckCircle2
-                  className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600"
-                  aria-label="Alternativa correta"
-                />
+                <span
+                  className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border font-mono text-xs font-semibold transition-colors ${letterStyle}`}
+                >
+                  {letter}
+                </span>
+                <span
+                  className={`flex-1 leading-relaxed ${
+                    showStrikeText
+                      ? "line-through decoration-slate-400/85"
+                      : ""
+                  }`}
+                >
+                  {optionText}
+                </span>
+                {isAnswered && isThisCorrect && (
+                  <CheckCircle2
+                    className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600"
+                    aria-label="Alternativa correta"
+                  />
+                )}
+                {isAnswered && isThisSelected && !isThisCorrect && (
+                  <XCircle
+                    className="mt-0.5 h-5 w-5 shrink-0 text-rose-600"
+                    aria-label="Alternativa incorreta"
+                  />
+                )}
+              </button>
+
+              {!isAnswered && (
+                <button
+                  id={`question-${question.id}-strike-${letter.toLowerCase()}`}
+                  type="button"
+                  onClick={() => toggleEliminated(idx)}
+                  aria-pressed={isEliminated}
+                  aria-label={
+                    isEliminated
+                      ? `Restaurar alternativa ${letter}`
+                      : `Riscar alternativa ${letter}`
+                  }
+                  title={
+                    isEliminated
+                      ? "Restaurar alternativa (ou clique com o botão direito)"
+                      : "Riscar alternativa descartada (ou clique com o botão direito)"
+                  }
+                  className={`flex w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border transition-all ${
+                    isEliminated
+                      ? "border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100/80"
+                      : "border-slate-200/80 bg-white text-slate-400 hover:border-amber-300 hover:bg-amber-50/70 hover:text-amber-700 sm:opacity-65 sm:group-hover/opt:opacity-100"
+                  }`}
+                >
+                  <Scissors className="h-4 w-4" />
+                </button>
               )}
-              {isAnswered && isThisSelected && !isThisCorrect && (
-                <XCircle
-                  className="mt-0.5 h-5 w-5 shrink-0 text-rose-600"
-                  aria-label="Alternativa incorreta"
-                />
-              )}
-            </button>
+            </div>
           );
         })}
+
+        {!isAnswered && eliminatedIndices.size > 0 && (
+          <div className="flex justify-end pt-0.5">
+            <button
+              type="button"
+              onClick={() => setEliminatedIndices(new Set())}
+              className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-slate-400 transition-colors hover:text-slate-700"
+            >
+              <RotateCcw className="h-3 w-3" />
+              <span>
+                Limpar{" "}
+                {eliminatedIndices.size === 1
+                  ? "1 risco"
+                  : `${eliminatedIndices.size} riscos`}
+              </span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Immediate Feedback Panel */}
@@ -1269,7 +1362,7 @@ function QuestionCard({
 
             <button
               type="button"
-              onClick={onReset}
+              onClick={handleResetClick}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
             >
               <RotateCcw className="h-3.5 w-3.5" />

@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Database,
   Eye,
+  Keyboard,
   Link2,
   Loader2,
   Plus,
@@ -137,9 +138,13 @@ export function FlashcardReview() {
     [currentCard, reviewFlashcard]
   );
 
-  // Keyboard shortcuts (Space to reveal, 1-4 to grade)
+  // Keyboard shortcuts (Space/Enter to reveal or rate Good, 1-4 / Numpad 1-4 to grade)
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) {
+        return;
+      }
+
       const target = event.target as HTMLElement | null;
       if (
         target &&
@@ -153,14 +158,40 @@ export function FlashcardReview() {
 
       if (!currentCard) return;
 
-      if (!isRevealed && (event.code === "Space" || event.key === "Enter")) {
+      if (event.code === "Space" || event.key === "Enter") {
+        if (
+          target &&
+          target.tagName === "BUTTON" &&
+          target.id !== "btn-show-answer"
+        ) {
+          return;
+        }
         event.preventDefault();
-        handleReveal();
+        if (!isRevealed) {
+          handleReveal();
+        } else {
+          // Fluxo clássico do Anki: Espaço/Enter no verso avalia como "Bom" (tecla 3)
+          const goodPreview = ratingPreviews.find((p) => p.shortcut === "3");
+          if (goodPreview) {
+            handleRate(goodPreview.grade);
+          }
+        }
         return;
       }
 
       if (isRevealed) {
-        const matched = ratingPreviews.find((p) => p.shortcut === event.key);
+        const codeToShortcut: Record<string, string> = {
+          Digit1: "1",
+          Digit2: "2",
+          Digit3: "3",
+          Digit4: "4",
+          Numpad1: "1",
+          Numpad2: "2",
+          Numpad3: "3",
+          Numpad4: "4",
+        };
+        const shortcut = codeToShortcut[event.code] ?? event.key;
+        const matched = ratingPreviews.find((p) => p.shortcut === shortcut);
         if (matched) {
           event.preventDefault();
           handleRate(matched.grade);
@@ -383,8 +414,13 @@ export function FlashcardReview() {
                             >
                               {preview.intervalLabel}
                             </span>
-                            <span className="mt-0.5 hidden font-mono text-[10px] opacity-55 sm:inline">
-                              tecla {preview.shortcut}
+                            <span className="mt-1 hidden items-center gap-1 font-mono text-[10px] opacity-75 sm:inline-flex">
+                              <kbd className="rounded border border-current/25 bg-white/60 px-1.5 py-0.5 leading-none">
+                                {preview.shortcut}
+                              </kbd>
+                              {preview.shortcut === "3" && (
+                                <span className="opacity-75">· Espaço</span>
+                              )}
                             </span>
                           </button>
                         );
@@ -393,6 +429,35 @@ export function FlashcardReview() {
                   </div>
                 </div>
               )}
+            </div>
+
+            {/* Subtle Desktop Keyboard Shortcuts Legend */}
+            <div className="hidden items-center justify-center gap-3 border-t border-slate-100 bg-slate-50/60 px-5 py-2.5 text-[11px] text-slate-500 sm:flex">
+              <Keyboard className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              <span>
+                <kbd className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
+                  Espaço
+                </kbd>{" "}
+                {isRevealed ? "Bom" : "Mostrar resposta"}
+              </span>
+              <span className="text-slate-300" aria-hidden="true">
+                ·
+              </span>
+              <span>
+                <kbd className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
+                  1
+                </kbd>{" "}
+                <kbd className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
+                  2
+                </kbd>{" "}
+                <kbd className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
+                  3
+                </kbd>{" "}
+                <kbd className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
+                  4
+                </kbd>{" "}
+                Avaliar (também Numpad)
+              </span>
             </div>
           </div>
         ) : flashcards.length === 0 ? (

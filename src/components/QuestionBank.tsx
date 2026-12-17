@@ -7,11 +7,13 @@ import {
   AlertCircle,
   BookOpen,
   CheckCircle2,
+  CircleDashed,
   Database,
   Loader2,
   Pencil,
   Plus,
   RotateCcw,
+  Search,
   SlidersHorizontal,
   Target,
   Trash2,
@@ -22,7 +24,14 @@ import { AreaBadge, TagBadge } from "@/components/Badges";
 import { EditQuestionModal } from "@/components/EditQuestionModal";
 import { QuestionImageGallery } from "@/components/QuestionImageGallery";
 import { useStudyStore } from "@/context/StudyStoreContext";
-import { getNeverCorrectQuestionIds } from "@/lib/analytics";
+import {
+  buildQuestionAttemptStatusIndex,
+  computeQuestionStatusCounts,
+  matchesQuestionSearch,
+  matchesQuestionStatus,
+  tokenizeSearchQuery,
+  type QuestionStatusFilter,
+} from "@/lib/questionFilters";
 import {
   compareQuestionNumbers,
   formatQuestionNumberLabel,
@@ -62,6 +71,22 @@ function parseYearParam(raw: string | null): number | null {
   return Number.isFinite(parsed) && parsed >= 1990 && parsed <= 2035
     ? parsed
     : null;
+}
+
+function parseStatusParam(
+  statusRaw: string | null,
+  modeRaw: string | null
+): QuestionStatusFilter {
+  if (
+    statusRaw === "unanswered" ||
+    statusRaw === "last_wrong" ||
+    statusRaw === "never_correct" ||
+    statusRaw === "correct"
+  ) {
+    return statusRaw;
+  }
+  if (modeRaw === "never_correct") return "never_correct";
+  return "all";
 }
 
 export function QuestionBank() {
@@ -105,9 +130,14 @@ function QuestionBankContent() {
     .filter(Boolean);
   const initialSubtemaParam = searchParams.get("subtema")?.trim() || "";
   const initialTag = parseTagParam(searchParams.get("tag"));
-  const initialNeverCorrect = searchParams.get("mode") === "never_correct";
+  const initialStatus = parseStatusParam(
+    searchParams.get("status"),
+    searchParams.get("mode")
+  );
+  const initialQuery = searchParams.get("q")?.trim() || "";
   const initialLimit = parseLimitParam(searchParams.get("limit"));
 
+  const [searchQuery, setSearchQuery] = useState<string>(initialQuery);
   const [selectedArea, setSelectedArea] = useState<AreaFilter>(initialArea);
   const [selectedBanca, setSelectedBanca] = useState<string>(initialBanca);
   const [selectedYear, setSelectedYear] = useState<number | null>(initialYear);
@@ -120,8 +150,8 @@ function QuestionBankContent() {
   const [subtemaFilter, setSubtemaFilter] =
     useState<string>(initialSubtemaParam);
   const [selectedTag, setSelectedTag] = useState<TagFilter>(initialTag);
-  const [onlyNeverCorrect, setOnlyNeverCorrect] =
-    useState<boolean>(initialNeverCorrect);
+  const [selectedStatus, setSelectedStatus] =
+    useState<QuestionStatusFilter>(initialStatus);
   const [limit, setLimit] = useState<number | null>(initialLimit);
 
   const hasInitialAdvancedParams =
@@ -171,9 +201,14 @@ function QuestionBankContent() {
     [topics]
   );
 
-  const neverCorrectIds = useMemo(
-    () => getNeverCorrectQuestionIds(questions, attempts),
-    [questions, attempts]
+  const attemptStatusIndex = useMemo(
+    () => buildQuestionAttemptStatusIndex(attempts),
+    [attempts]
+  );
+
+  const searchTokens = useMemo(
+    () => tokenizeSearchQuery(searchQuery),
+    [searchQuery]
   );
 
   const availableBancas = useMemo(() => {
@@ -240,11 +275,11 @@ function QuestionBankContent() {
     return counts;
   }, [questions]);
 
-  const matchingQuestions = useMemo(() => {
+  const baseFilteredQuestions = useMemo(() => {
     const multiTopicSet =
       multiTopicIds.length > 0 ? new Set(multiTopicIds) : null;
 
-    const filtered = questions.filter((q) => {
+    return questions.filter((q) => {
       if (selectedArea !== "Todas" && q.area !== selectedArea) return false;
 
       if (selectedBanca !== "Todas") {
@@ -255,11 +290,11 @@ function QuestionBankContent() {
         if (q.ano !== selectedYear) return false;
       }
 
+      const linkedTopic = q.topicId ? topicsById.get(q.topicId) : undefined;
+
       if (selectedSpecialty !== "Todas") {
         const qSpec =
-          q.specialty?.trim() ||
-          (q.topicId ? topicsById.get(q.topicId)?.specialty : "") ||
-          "";
+          q.specialty?.trim() || linkedTopic?.specialty || "";
         if (qSpec !== selectedSpecialty) return false;
       }
 
@@ -270,10 +305,7 @@ function QuestionBankContent() {
       }
 
       if (subtemaFilter) {
-        const qSubtema =
-          (q.topicId ? topicsById.get(q.topicId)?.name : undefined) ||
-          q.subtema?.trim() ||
-          "";
+        const qSubtema = linkedTopic?.name || q.subtema?.trim() || "";
         if (qSubtema.toLowerCase() !== subtemaFilter.toLowerCase()) {
           return false;
         }
@@ -281,14 +313,52 @@ function QuestionBankContent() {
 
       if (selectedTag !== "todas" && q.tag !== selectedTag) return false;
 
-      if (onlyNeverCorrect) {
-        const keepVisible =
-          neverCorrectIds.has(q.id) || answeredInViewIds.has(q.id);
-        if (!keepVisible) return false;
+      if (searchTokens.length > 0) {
+        if (!matchesQuestionSearch(q, searchTokens, linkedTopic)) {
+          return false;
+        }
       }
 
       return true;
     });
+  }, [
+    questions,
+    selectedArea,
+    selectedBanca,
+    selectedYear,
+    selectedSpecialty,
+    selectedTopicId,
+    multiTopicIds,
+    subtemaFilter,
+    selectedTag,
+    searchTokens,
+    topicsById,
+  ]);
+
+  const statusCounts = useMemo(
+    () => computeQuestionStatusCounts(baseFilteredQuestions, attemptStatusIndex),
+    [baseFilteredQuestions, attemptStatusIndex]
+  );
+
+  const matchingQuestions = useMemo(() => {
+    const filtered =
+      selectedStatus === "all"
+        ? baseFilteredQuestions
+        : baseFilteredQuestions.filter((q) => {
+            if (
+              (selectedStatus === "unanswered" ||
+                selectedStatus === "last_wrong" ||
+                selectedStatus === "never_correct") &&
+              answeredInViewIds.has(q.id)
+            ) {
+              return true;
+            }
+            return matchesQuestionStatus(
+              q.id,
+              selectedStatus,
+              attemptStatusIndex
+            );
+          });
 
     // When viewing a specific exam/banca, preserve the original exam order (ano DESC, Q01 -> Q100)
     if (selectedBanca !== "Todas") {
@@ -306,19 +376,11 @@ function QuestionBankContent() {
 
     return filtered;
   }, [
-    questions,
-    selectedArea,
-    selectedBanca,
-    selectedYear,
-    selectedSpecialty,
-    selectedTopicId,
-    multiTopicIds,
-    subtemaFilter,
-    selectedTag,
-    onlyNeverCorrect,
-    neverCorrectIds,
+    baseFilteredQuestions,
+    selectedStatus,
     answeredInViewIds,
-    topicsById,
+    attemptStatusIndex,
+    selectedBanca,
   ]);
 
   const displayedQuestions = useMemo(() => {
@@ -347,9 +409,10 @@ function QuestionBankContent() {
   ]);
 
   const hasAnyFilterOrDrill =
+    searchTokens.length > 0 ||
     selectedArea !== "Todas" ||
     activeAdvancedFilterCount > 0 ||
-    onlyNeverCorrect ||
+    selectedStatus !== "all" ||
     limit !== null;
 
   const isDirectedDrill =
@@ -381,6 +444,7 @@ function QuestionBankContent() {
   };
 
   const handleClearAllFilters = () => {
+    setSearchQuery("");
     setSelectedArea("Todas");
     setSelectedBanca("Todas");
     setSelectedYear(null);
@@ -389,7 +453,7 @@ function QuestionBankContent() {
     setMultiTopicIds([]);
     setSubtemaFilter("");
     setSelectedTag("todas");
-    setOnlyNeverCorrect(false);
+    setSelectedStatus("all");
     setLimit(null);
     setAnsweredInViewIds(new Set());
     if (searchParams.toString().length > 0) {
@@ -414,8 +478,8 @@ function QuestionBankContent() {
             Banco de Questões
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Filtre por área, banca, ano, subtema ou modo focado com feedback
-            imediato.
+            Busque por palavra-chave ou combine filtros de status, banca, ano e
+            subtema com feedback imediato.
           </p>
         </div>
 
@@ -543,55 +607,140 @@ function QuestionBankContent() {
         })}
       </div>
 
-      {/* Quick Action Strip: Never-Correct Mode + Advanced Filters Toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            id="btn-toggle-never-correct"
-            type="button"
-            aria-pressed={onlyNeverCorrect}
-            onClick={() => {
-              setOnlyNeverCorrect((prev) => !prev);
-              setAnsweredInViewIds(new Set());
-            }}
-            className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-all ${
-              onlyNeverCorrect
-                ? "border-teal-600 bg-teal-50 text-teal-800 shadow-2xs"
-                : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900"
-            }`}
-          >
-            <Target className="h-3.5 w-3.5" />
-            <span>Apenas nunca acertadas</span>
-            <span
-              className={`rounded-full px-1.5 py-0.5 font-mono text-[11px] leading-none ${
-                onlyNeverCorrect
-                  ? "bg-teal-700 text-white"
-                  : "bg-slate-100 text-slate-600"
-              }`}
+      {/* Search Bar + Advanced Filters Toggle */}
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+        <div className="relative flex-1">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400"
+          />
+          <input
+            id="input-question-search"
+            type="text"
+            inputMode="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Buscar palavra-chave, tema, banca ou nº (ex.: síndrome nefrótica, ECG, Q14)..."
+            aria-label="Buscar questões por palavra-chave"
+            className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-9 pl-10 text-sm text-slate-900 shadow-2xs placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15 focus:outline-none"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label="Limpar busca"
+              className="absolute top-1/2 right-2.5 flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
             >
-              {neverCorrectIds.size}
-            </span>
-          </button>
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
 
-          <button
-            id="btn-toggle-advanced-filters"
-            type="button"
-            aria-expanded={showFilters}
-            onClick={() => setShowFilters((prev) => !prev)}
-            className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-all ${
-              showFilters || activeAdvancedFilterCount > 0
-                ? "border-slate-300 bg-slate-100 text-slate-900"
-                : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900"
-            }`}
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            <span>Filtros</span>
-            {activeAdvancedFilterCount > 0 && (
-              <span className="rounded-full bg-teal-700 px-1.5 py-0.5 font-mono text-[10px] leading-none text-white">
-                {activeAdvancedFilterCount}
-              </span>
-            )}
-          </button>
+        <button
+          id="btn-toggle-advanced-filters"
+          type="button"
+          aria-expanded={showFilters}
+          onClick={() => setShowFilters((prev) => !prev)}
+          className={`inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition-all ${
+            showFilters || activeAdvancedFilterCount > 0
+              ? "border-slate-300 bg-slate-100 text-slate-900"
+              : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:text-slate-900"
+          }`}
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" />
+          <span>Filtros</span>
+          {activeAdvancedFilterCount > 0 && (
+            <span className="rounded-full bg-teal-700 px-1.5 py-0.5 font-mono text-[10px] leading-none text-white">
+              {activeAdvancedFilterCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {/* Status Filter Pills + Clear All */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          role="tablist"
+          aria-label="Filtrar questões por status"
+          className="no-scrollbar -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 pb-0.5 sm:mx-0 sm:flex-wrap sm:px-0"
+        >
+          {(
+            [
+              {
+                key: "all",
+                label: "Todas",
+                activeClass:
+                  "border-slate-800 bg-slate-800 text-white shadow-2xs",
+                badgeActiveClass: "bg-white/20 text-white",
+                icon: null,
+              },
+              {
+                key: "unanswered",
+                label: "Não feitas",
+                activeClass:
+                  "border-sky-600 bg-sky-50 text-sky-900 shadow-2xs",
+                badgeActiveClass: "bg-sky-700 text-white",
+                icon: CircleDashed,
+              },
+              {
+                key: "last_wrong",
+                label: "Erradas na última",
+                activeClass:
+                  "border-rose-600 bg-rose-50 text-rose-900 shadow-2xs",
+                badgeActiveClass: "bg-rose-600 text-white",
+                icon: XCircle,
+              },
+              {
+                key: "never_correct",
+                label: "Nunca acertadas",
+                activeClass:
+                  "border-teal-600 bg-teal-50 text-teal-900 shadow-2xs",
+                badgeActiveClass: "bg-teal-700 text-white",
+                icon: Target,
+              },
+              {
+                key: "correct",
+                label: "Acertadas",
+                activeClass:
+                  "border-emerald-600 bg-emerald-50 text-emerald-900 shadow-2xs",
+                badgeActiveClass: "bg-emerald-700 text-white",
+                icon: CheckCircle2,
+              },
+            ] as const
+          ).map((item) => {
+            const active = selectedStatus === item.key;
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.key}
+                id={`filter-status-${item.key}`}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  setSelectedStatus(item.key);
+                  setAnsweredInViewIds(new Set());
+                }}
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all ${
+                  active
+                    ? item.activeClass
+                    : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900"
+                }`}
+              >
+                {Icon && <Icon className="h-3.5 w-3.5" />}
+                <span>{item.label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 font-mono text-[11px] leading-none ${
+                    active
+                      ? item.badgeActiveClass
+                      : "bg-slate-100 text-slate-500"
+                  }`}
+                >
+                  {statusCounts[item.key]}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         {hasAnyFilterOrDrill && (
@@ -599,7 +748,7 @@ function QuestionBankContent() {
             id="btn-reset-all-filters"
             type="button"
             onClick={handleClearAllFilters}
-            className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-slate-500 transition-colors hover:text-slate-900"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-xs font-medium text-slate-500 transition-colors hover:text-slate-900"
           >
             <X className="h-3.5 w-3.5" />
             <span>Limpar filtros</span>
@@ -762,7 +911,7 @@ function QuestionBankContent() {
           <p className="mt-1 text-sm text-slate-500">
             {questions.length === 0
               ? "Cadastre sua primeira questão ou popule o banco com os 10 exemplos iniciais (questões e flashcards)."
-              : "Tente remover algum filtro ou desativar o modo \"Apenas nunca acertadas\"."}
+              : "Tente ajustar o termo de busca, trocar o filtro de status ou remover algum filtro."}
           </p>
           <div className="mt-5 flex flex-col items-center justify-center gap-2.5 sm:flex-row">
             {questions.length === 0 ? (

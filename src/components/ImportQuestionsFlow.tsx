@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { TagBadge } from "@/components/Badges";
+import { QuestionImagesField } from "@/components/QuestionImagesField";
 import { useStudyStore } from "@/context/StudyStoreContext";
 import {
   formatQuestionNumberLabel,
@@ -45,7 +46,8 @@ function formatBytesMb(bytes: number): string {
 }
 
 export function ImportQuestionsFlow() {
-  const { topics, addQuestion, addFlashcard } = useStudyStore();
+  const { topics, addQuestion, addFlashcard, removeUploadedImages } =
+    useStudyStore();
 
   // Step 1 state
   const [sourceMode, setSourceMode] = useState<InputSourceMode>("pdf");
@@ -282,6 +284,10 @@ export function ImportQuestionsFlow() {
           subtema: draft.subtema.trim() || undefined,
           extraTags:
             draft.extraTags.length > 0 ? draft.extraTags : undefined,
+          imageUrls:
+            draft.imageUrls && draft.imageUrls.length > 0
+              ? draft.imageUrls
+              : undefined,
         });
         savedQuestions += 1;
 
@@ -301,6 +307,13 @@ export function ImportQuestionsFlow() {
         }
 
         setSaveProgress({ done: savedQuestions, total: toSave.length });
+      }
+
+      const unselectedImageUrls = drafts
+        .filter((d) => !d.selected)
+        .flatMap((d) => d.imageUrls ?? []);
+      if (unselectedImageUrls.length > 0) {
+        void removeUploadedImages(unselectedImageUrls);
       }
 
       setSavedSummary({
@@ -869,7 +882,15 @@ export function ImportQuestionsFlow() {
               <button
                 type="button"
                 disabled={isSaving}
-                onClick={() => setDrafts(null)}
+                onClick={() => {
+                  const discardedUrls = drafts.flatMap(
+                    (d) => d.imageUrls ?? []
+                  );
+                  if (discardedUrls.length > 0) {
+                    void removeUploadedImages(discardedUrls);
+                  }
+                  setDrafts(null);
+                }}
                 className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 disabled:opacity-50"
               >
                 Voltar
@@ -909,6 +930,9 @@ export function ImportQuestionsFlow() {
                 index={idx}
                 topics={topics}
                 onChange={(updater) => updateDraft(draft.tempId, updater)}
+                onRemoveImage={(url) => {
+                  void removeUploadedImages([url]);
+                }}
               />
             ))}
           </div>
@@ -956,6 +980,7 @@ function DraftQuestionCard({
   index,
   topics,
   onChange,
+  onRemoveImage,
 }: {
   draft: ImportedQuestionDraft;
   index: number;
@@ -963,6 +988,7 @@ function DraftQuestionCard({
   onChange: (
     updater: (prev: ImportedQuestionDraft) => ImportedQuestionDraft
   ) => void;
+  onRemoveImage: (url: string) => void;
 }) {
   const areaTopics = useMemo(
     () => topics.filter((t) => t.area === draft.area),
@@ -1171,6 +1197,18 @@ function DraftQuestionCard({
             onChange((prev) => ({ ...prev, statement: e.target.value }))
           }
           className="mt-1 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm leading-relaxed text-slate-800 focus:border-teal-600 focus:outline-none"
+        />
+      </div>
+
+      {/* Imagens opcionais (colar print do PDF com Ctrl+V ou anexar arquivo) */}
+      <div className="mt-3.5">
+        <QuestionImagesField
+          imageUrls={draft.imageUrls ?? []}
+          onChange={(nextUrls) =>
+            onChange((prev) => ({ ...prev, imageUrls: nextUrls }))
+          }
+          onRemoveImage={onRemoveImage}
+          compact
         />
       </div>
 

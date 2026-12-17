@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { AreaBadge, TagBadge } from "@/components/Badges";
 import { EditQuestionModal } from "@/components/EditQuestionModal";
+import { QuestionImageGallery } from "@/components/QuestionImageGallery";
 import { useStudyStore } from "@/context/StudyStoreContext";
 import { getNeverCorrectQuestionIds } from "@/lib/analytics";
 import {
@@ -1016,6 +1017,18 @@ function QuestionCard({
       <p className="mt-4 text-[15px] leading-relaxed text-slate-800 sm:text-base">
         {question.statement}
       </p>
+
+      {/* Question Images (ECG, RX, TC, gráficos etc.) */}
+      {question.imageUrls && question.imageUrls.length > 0 && (
+        <QuestionImageGallery
+          imageUrls={question.imageUrls}
+          altPrefix={
+            question.questionNumber
+              ? `Imagem da ${formatQuestionNumberLabel(question.questionNumber)}`
+              : `Imagem da questão #${String(displayNumber).padStart(2, "0")}`
+          }
+        />
+      )}
 
       {/* Options */}
       <div className="mt-5 space-y-2.5">

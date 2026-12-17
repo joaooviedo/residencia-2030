@@ -37,6 +37,7 @@ interface QuestionRow {
   banca: string | null;
   ano: number | null;
   numero_questao?: string | null;
+  imagens?: unknown;
   enunciado: string;
   alternativas: unknown;
   correta_index: number;
@@ -77,18 +78,22 @@ interface QuestionAttemptRow {
 }
 
 const QUESTION_SELECT_COLUMNS =
+  "id, grande_area, especialidade, topic_id, subtema, banca, ano, numero_questao, imagens, enunciado, alternativas, correta_index, explicacao, tag, tags_extras, created_by, created_at";
+
+const QUESTION_SELECT_COLUMNS_NO_IMAGES =
   "id, grande_area, especialidade, topic_id, subtema, banca, ano, numero_questao, enunciado, alternativas, correta_index, explicacao, tag, tags_extras, created_by, created_at";
 
 const QUESTION_SELECT_COLUMNS_LEGACY =
   "id, grande_area, especialidade, topic_id, subtema, banca, ano, enunciado, alternativas, correta_index, explicacao, tag, tags_extras, created_by, created_at";
 
-function isMissingQuestionNumberColumnError(
-  error: { code?: string; message?: string } | null
+function isMissingColumnError(
+  error: { code?: string; message?: string } | null,
+  columnName: string
 ): boolean {
   if (!error) return false;
   const msg = (error.message ?? "").toLowerCase();
   return (
-    msg.includes("numero_questao") &&
+    msg.includes(columnName.toLowerCase()) &&
     (error.code === "42703" ||
       error.code === "PGRST204" ||
       msg.includes("does not exist") ||
@@ -125,6 +130,20 @@ function normalizeExtraTags(raw: unknown): string[] | undefined {
   return cleaned.length > 0 ? cleaned : undefined;
 }
 
+function normalizeImageUrls(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const item of raw) {
+    const url = String(item ?? "").trim();
+    if (url.length > 0 && !seen.has(url)) {
+      seen.add(url);
+      cleaned.push(url);
+    }
+  }
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
 function mapTopicRow(row: TopicRow): Topic {
   return {
     id: row.id,
@@ -155,6 +174,7 @@ function mapQuestionRow(
     topicId: row.topic_id ?? undefined,
     subtema: row.subtema ?? linkedTopic?.name ?? undefined,
     extraTags: normalizeExtraTags(row.tags_extras),
+    imageUrls: normalizeImageUrls(row.imagens),
     createdAt: row.created_at,
   };
 }
@@ -239,7 +259,14 @@ export async function fetchStudyData(
   let resolvedQuestionsRes: { data: unknown[] | null; error: { code?: string; message: string } | null } =
     questionsRes;
 
-  if (isMissingQuestionNumberColumnError(resolvedQuestionsRes.error)) {
+  if (isMissingColumnError(resolvedQuestionsRes.error, "imagens")) {
+    resolvedQuestionsRes = await supabase
+      .from("questions")
+      .select(QUESTION_SELECT_COLUMNS_NO_IMAGES)
+      .order("created_at", { ascending: false });
+  }
+
+  if (isMissingColumnError(resolvedQuestionsRes.error, "numero_questao")) {
     resolvedQuestionsRes = await supabase
       .from("questions")
       .select(QUESTION_SELECT_COLUMNS_LEGACY)
@@ -391,6 +418,7 @@ export async function insertQuestion(
   const cleanedExtraTags = (input.extraTags ?? [])
     .map((tag) => tag.trim())
     .filter((tag) => tag.length > 0);
+  const cleanedImageUrls = normalizeImageUrls(input.imageUrls) ?? [];
   const normalizedQuestionNumber = normalizeQuestionNumber(input.questionNumber);
 
   const basePayload = {
@@ -414,11 +442,37 @@ export async function insertQuestion(
     .insert({
       ...basePayload,
       numero_questao: normalizedQuestionNumber ?? null,
+      imagens: cleanedImageUrls,
     })
     .select(QUESTION_SELECT_COLUMNS)
     .single();
 
-  if (isMissingQuestionNumberColumnError(initialRes.error)) {
+  if (isMissingColumnError(initialRes.error, "imagens")) {
+    if (cleanedImageUrls.length > 0) {
+      throw new Error(
+        "A coluna imagens ainda não foi criada na tabela public.questions no Supabase. Execute o SQL de migração de imagens no Supabase SQL Editor."
+      );
+    }
+
+    const noImagesRes = await supabase
+      .from("questions")
+      .insert({
+        ...basePayload,
+        numero_questao: normalizedQuestionNumber ?? null,
+      })
+      .select(QUESTION_SELECT_COLUMNS_NO_IMAGES)
+      .single();
+
+    if (noImagesRes.error || !noImagesRes.data) {
+      throw new Error(
+        `Erro ao salvar questão: ${noImagesRes.error?.message ?? "resposta vazia"}`
+      );
+    }
+
+    return mapQuestionRow(noImagesRes.data as QuestionRow);
+  }
+
+  if (isMissingColumnError(initialRes.error, "numero_questao")) {
     if (normalizedQuestionNumber) {
       throw new Error(
         "A coluna numero_questao ainda não foi criada na tabela public.questions no Supabase. Execute: ALTER TABLE public.questions ADD COLUMN IF NOT EXISTS numero_questao text;"
@@ -458,6 +512,7 @@ export async function updateQuestion(
   const cleanedExtraTags = (input.extraTags ?? [])
     .map((tag) => tag.trim())
     .filter((tag) => tag.length > 0);
+  const cleanedImageUrls = normalizeImageUrls(input.imageUrls) ?? [];
   const normalizedQuestionNumber = normalizeQuestionNumber(input.questionNumber);
 
   const basePayload = {
@@ -480,12 +535,44 @@ export async function updateQuestion(
     .update({
       ...basePayload,
       numero_questao: normalizedQuestionNumber ?? null,
+      imagens: cleanedImageUrls,
     })
     .eq("id", questionId)
     .select(QUESTION_SELECT_COLUMNS)
     .maybeSingle();
 
-  if (isMissingQuestionNumberColumnError(initialRes.error)) {
+  if (isMissingColumnError(initialRes.error, "imagens")) {
+    if (cleanedImageUrls.length > 0) {
+      throw new Error(
+        "A coluna imagens ainda não foi criada na tabela public.questions no Supabase. Execute o SQL de migração de imagens no Supabase SQL Editor."
+      );
+    }
+
+    const noImagesRes = await supabase
+      .from("questions")
+      .update({
+        ...basePayload,
+        numero_questao: normalizedQuestionNumber ?? null,
+      })
+      .eq("id", questionId)
+      .select(QUESTION_SELECT_COLUMNS_NO_IMAGES)
+      .maybeSingle();
+
+    if (noImagesRes.error) {
+      throw new Error(
+        `Erro ao atualizar questão: ${noImagesRes.error.message}`
+      );
+    }
+    if (!noImagesRes.data) {
+      throw new Error(
+        "Não foi possível atualizar a questão. Verifique se existe política de UPDATE para usuários autenticados em public.questions no Supabase."
+      );
+    }
+
+    return mapQuestionRow(noImagesRes.data as QuestionRow, topicsById);
+  }
+
+  if (isMissingColumnError(initialRes.error, "numero_questao")) {
     if (normalizedQuestionNumber) {
       throw new Error(
         "A coluna numero_questao ainda não foi criada na tabela public.questions no Supabase. Execute: ALTER TABLE public.questions ADD COLUMN IF NOT EXISTS numero_questao text;"

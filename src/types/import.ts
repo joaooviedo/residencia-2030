@@ -24,6 +24,7 @@ export interface ImportedQuestionDraft {
   subtema: string;
   tag: KnowledgeTag;
   extraTags: string[];
+  imageUrls?: string[];
   banca: string;
   ano?: number;
   flashcard?: ImportedFlashcardDraft;

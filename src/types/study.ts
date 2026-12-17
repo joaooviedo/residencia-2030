@@ -46,6 +46,7 @@ export interface Question {
   topicId?: string;
   subtema?: string;
   extraTags?: string[];
+  imageUrls?: string[];
   createdAt: string;
 }
 
@@ -74,6 +75,7 @@ export interface NewQuestionInput {
   topicId?: string;
   subtema?: string;
   extraTags?: string[];
+  imageUrls?: string[];
 }
 
 export type UpdateQuestionInput = NewQuestionInput;

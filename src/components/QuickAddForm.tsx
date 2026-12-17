@@ -14,6 +14,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { TagBadge } from "@/components/Badges";
+import { QuestionImagesField } from "@/components/QuestionImagesField";
 import { useStudyStore } from "@/context/StudyStoreContext";
 import {
   formatQuestionNumberLabel,
@@ -33,7 +34,13 @@ type EntryMode = "question" | "flashcard";
 const CUSTOM_TOPIC_VALUE = "__custom__";
 
 export function QuickAddForm() {
-  const { topics, questions, addQuestion, addFlashcard } = useStudyStore();
+  const {
+    topics,
+    questions,
+    addQuestion,
+    addFlashcard,
+    removeUploadedImages,
+  } = useStudyStore();
 
   const [mode, setMode] = useState<EntryMode>("question");
   const [area, setArea] = useState<GrandeArea>("Clínica Médica");
@@ -48,6 +55,7 @@ export function QuickAddForm() {
   const [manualSubtema, setManualSubtema] = useState("");
   const [extraTagsInput, setExtraTagsInput] = useState("");
   const [statement, setStatement] = useState("");
+  const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [options, setOptions] = useState<string[]>(["", "", "", ""]);
   const [correctIndex, setCorrectIndex] = useState<number>(0);
   const [explanation, setExplanation] = useState("");
@@ -190,9 +198,11 @@ export function QuickAddForm() {
           topicId: matchedTopic?.id,
           subtema: resolvedSubtema,
           extraTags: parsedExtraTags.length > 0 ? parsedExtraTags : undefined,
+          imageUrls: imageUrls.length > 0 ? imageUrls : undefined,
         });
 
         setStatement("");
+        setImageUrls([]);
         setOptions(hasFifthOption ? ["", "", "", "", ""] : ["", "", "", ""]);
         setCorrectIndex(0);
         setExplanation("");
@@ -612,6 +622,17 @@ export function QuickAddForm() {
                 className="mt-2 w-full resize-y rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15 focus:outline-none"
               />
             </div>
+
+            {/* Imagens da questão */}
+            <QuestionImagesField
+              imageUrls={imageUrls}
+              onChange={setImageUrls}
+              onRemoveImage={(url) => {
+                void removeUploadedImages([url]);
+              }}
+              enableGlobalPaste={mode === "question"}
+              disabled={isSubmitting}
+            />
 
             {/* Alternatives (4 or 5) */}
             <div>

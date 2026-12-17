@@ -18,6 +18,11 @@ import {
   getRatingLabel,
   isCardReadyForSession,
 } from "@/lib/fsrs";
+import {
+  deleteQuestionImagesFromStorage,
+  uploadQuestionImage as uploadQuestionImageToStorage,
+  type UploadedQuestionImage,
+} from "@/lib/questionImages";
 import { createClient } from "@/lib/supabase/client";
 import {
   deleteQuestion as deleteQuestionInDb,
@@ -68,6 +73,8 @@ interface StudyStoreValue {
     input: UpdateQuestionInput
   ) => Promise<Question>;
   deleteQuestion: (questionId: string) => Promise<void>;
+  uploadQuestionImage: (file: File) => Promise<UploadedQuestionImage>;
+  removeUploadedImages: (urls: string[]) => Promise<void>;
   addFlashcard: (input: NewFlashcardInput) => Promise<Flashcard>;
 }
 
@@ -329,6 +336,7 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
         throw new Error("Você precisa estar autenticado para editar questões.");
       }
 
+      const previousQuestion = questions.find((q) => q.id === questionId);
       const topicsById = new Map(topics.map((t) => [t.id, t]));
       const updated = await updateQuestionInDb(
         supabase,
@@ -336,6 +344,13 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
         input,
         topicsById
       );
+
+      const previousUrls = previousQuestion?.imageUrls ?? [];
+      const nextUrlSet = new Set(updated.imageUrls ?? []);
+      const removedUrls = previousUrls.filter((url) => !nextUrlSet.has(url));
+      if (removedUrls.length > 0) {
+        void deleteQuestionImagesFromStorage(supabase, removedUrls);
+      }
 
       setQuestions((prev) =>
         prev.map((q) => (q.id === questionId ? updated : q))
@@ -351,7 +366,7 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
       });
       return updated;
     },
-    [supabase, topics, user]
+    [questions, supabase, topics, user]
   );
 
   const deleteQuestion = useCallback(
@@ -362,7 +377,12 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
         );
       }
 
+      const targetQuestion = questions.find((q) => q.id === questionId);
       await deleteQuestionInDb(supabase, questionId);
+
+      if (targetQuestion?.imageUrls && targetQuestion.imageUrls.length > 0) {
+        void deleteQuestionImagesFromStorage(supabase, targetQuestion.imageUrls);
+      }
 
       setQuestions((prev) => prev.filter((q) => q.id !== questionId));
       setAnswers((prev) => {
@@ -379,6 +399,24 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
             : fc
         )
       );
+    },
+    [questions, supabase, user]
+  );
+
+  const uploadQuestionImage = useCallback(
+    async (file: File): Promise<UploadedQuestionImage> => {
+      if (!user) {
+        throw new Error("Você precisa estar autenticado para enviar imagens.");
+      }
+      return uploadQuestionImageToStorage(supabase, user.id, file);
+    },
+    [supabase, user]
+  );
+
+  const removeUploadedImages = useCallback(
+    async (urls: string[]): Promise<void> => {
+      if (!user || urls.length === 0) return;
+      await deleteQuestionImagesFromStorage(supabase, urls);
     },
     [supabase, user]
   );
@@ -449,6 +487,8 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
       addQuestion,
       updateQuestion,
       deleteQuestion,
+      uploadQuestionImage,
+      removeUploadedImages,
       addFlashcard,
     }),
     [
@@ -476,6 +516,8 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
       addQuestion,
       updateQuestion,
       deleteQuestion,
+      uploadQuestionImage,
+      removeUploadedImages,
       addFlashcard,
     ]
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   AlertCircle,
   Check,
@@ -11,6 +11,8 @@ import {
   X,
 } from "lucide-react";
 import { TagBadge } from "@/components/Badges";
+import { QuestionImagesField } from "@/components/QuestionImagesField";
+import { useStudyStore } from "@/context/StudyStoreContext";
 import { normalizeQuestionNumber } from "@/lib/questionNumber";
 import {
   GRANDE_AREAS,
@@ -42,6 +44,9 @@ export function EditQuestionModal({
   onClose,
   onSave,
 }: EditQuestionModalProps) {
+  const { removeUploadedImages } = useStudyStore();
+  const uploadedInSessionRef = useRef<Set<string>>(new Set());
+
   const initialMatchedTopic = question.topicId
     ? topics.find((t) => t.id === question.topicId)
     : undefined;
@@ -71,6 +76,9 @@ export function EditQuestionModal({
     question.extraTags?.join(", ") ?? ""
   );
   const [statement, setStatement] = useState<string>(question.statement);
+  const [imageUrls, setImageUrls] = useState<string[]>(
+    question.imageUrls ?? []
+  );
   const [options, setOptions] = useState<string[]>([...question.options]);
   const [correctIndex, setCorrectIndex] = useState<number>(
     question.correctIndex
@@ -84,6 +92,15 @@ export function EditQuestionModal({
 
   const hasFifthOption = options.length === 5;
 
+  const handleCancel = useCallback(() => {
+    if (uploadedInSessionRef.current.size > 0) {
+      const unsaved = Array.from(uploadedInSessionRef.current);
+      uploadedInSessionRef.current.clear();
+      void removeUploadedImages(unsaved);
+    }
+    onClose();
+  }, [onClose, removeUploadedImages]);
+
   // Close on Escape (when not saving) & lock background scroll
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
@@ -91,7 +108,7 @@ export function EditQuestionModal({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !isSaving) {
-        onClose();
+        handleCancel();
       }
     };
 
@@ -100,7 +117,7 @@ export function EditQuestionModal({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isSaving, onClose]);
+  }, [handleCancel, isSaving]);
 
   const areaTopics = useMemo(
     () => topics.filter((topic) => topic.area === area),
@@ -227,7 +244,9 @@ export function EditQuestionModal({
         topicId: matchedTopic?.id,
         subtema: resolvedSubtema,
         extraTags: parsedExtraTags.length > 0 ? parsedExtraTags : undefined,
+        imageUrls: imageUrls.length > 0 ? imageUrls : undefined,
       });
+      uploadedInSessionRef.current.clear();
       onClose();
     } catch (err) {
       setError(
@@ -247,7 +266,7 @@ export function EditQuestionModal({
       aria-labelledby="edit-question-modal-title"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isSaving) {
-          onClose();
+          handleCancel();
         }
       }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 backdrop-blur-[2px] sm:p-6"
@@ -273,7 +292,7 @@ export function EditQuestionModal({
           <button
             type="button"
             disabled={isSaving}
-            onClick={onClose}
+            onClick={handleCancel}
             aria-label="Fechar modal de edição"
             className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50"
           >
@@ -537,6 +556,23 @@ export function EditQuestionModal({
             />
           </div>
 
+          {/* 6b. Imagens da questão */}
+          <QuestionImagesField
+            imageUrls={imageUrls}
+            onChange={setImageUrls}
+            onSessionUpload={(url) => {
+              uploadedInSessionRef.current.add(url);
+            }}
+            onRemoveImage={(url) => {
+              if (uploadedInSessionRef.current.has(url)) {
+                uploadedInSessionRef.current.delete(url);
+                void removeUploadedImages([url]);
+              }
+            }}
+            enableGlobalPaste
+            disabled={isSaving}
+          />
+
           {/* 7. Alternativas */}
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -634,7 +670,7 @@ export function EditQuestionModal({
           <button
             type="button"
             disabled={isSaving}
-            onClick={onClose}
+            onClick={handleCancel}
             className="inline-flex min-h-[42px] cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
           >
             Cancelar

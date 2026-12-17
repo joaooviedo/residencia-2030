@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -10,7 +11,6 @@ import {
   LogOut,
   PlusCircle,
   Sparkles,
-  Stethoscope,
 } from "lucide-react";
 import { useStudyStore } from "@/context/StudyStoreContext";
 
@@ -91,8 +91,15 @@ export function AppShell({ children }: { children: ReactNode }) {
             href="/questoes"
             className="flex shrink-0 items-center gap-2.5 text-slate-900 transition-opacity hover:opacity-85"
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-700 text-white shadow-xs">
-              <Stethoscope className="h-4 w-4" aria-hidden="true" />
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200/90 bg-white p-0.5 shadow-2xs sm:h-10 sm:w-10">
+              <Image
+                src="/images/mascote-medico.png"
+                alt="Mascote Residência 2030"
+                width={40}
+                height={40}
+                priority
+                className="h-full w-full object-contain"
+              />
             </span>
             <div className="leading-tight whitespace-nowrap">
               <span className="block font-[family-name:var(--font-display)] text-sm font-semibold tracking-tight text-slate-900 sm:text-base">

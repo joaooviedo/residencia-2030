@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Lock, Loader2, Stethoscope } from "lucide-react";
+import { Lock, Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 function sanitizeNextPath(raw: string | null): string {
@@ -73,9 +74,16 @@ export function LoginForm() {
       <div className="w-full max-w-sm space-y-6">
         {/* Brand Header */}
         <div className="flex flex-col items-center text-center">
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-700 text-white shadow-sm">
-            <Stethoscope className="h-6 w-6" aria-hidden="true" />
-          </span>
+          <div className="flex h-28 w-28 items-center justify-center overflow-hidden rounded-3xl border border-slate-200/90 bg-white p-1.5 shadow-sm">
+            <Image
+              src="/images/mascote-medico.png"
+              alt="Mascote médico do Residência 2030"
+              width={112}
+              height={112}
+              priority
+              className="h-full w-full object-contain"
+            />
+          </div>
           <h1 className="mt-4 text-2xl font-semibold text-slate-900">
             Residência 2030
           </h1>

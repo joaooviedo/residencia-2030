@@ -11,8 +11,8 @@
   --accent: #0f766e;
   --accent-hover: #115e59;
   --accent-soft: #f0fdfa;
-  --text-cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='24' viewBox='0 0 20 24'%3E%3Cpath d='M6 3h8M6 21h8M10 3v18' fill='none' stroke='%23ffffff' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M6 3h8M6 21h8M10 3v18' fill='none' stroke='%230f172a' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E")
-    10 12, text;
+  --text-cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='22' viewBox='0 0 16 22'%3E%3Cg fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 3.5C6.5 3.5 7.5 4.2 8 5.2C8.5 4.2 9.5 3.5 11 3.5M8 5V17M5 18.5C6.5 18.5 7.5 17.8 8 16.8C8.5 17.8 9.5 18.5 11 18.5' stroke='%23ffffff' stroke-width='2.6'/%3E%3Cpath d='M5 3.5C6.5 3.5 7.5 4.2 8 5.2C8.5 4.2 9.5 3.5 11 3.5M8 5V17M5 18.5C6.5 18.5 7.5 17.8 8 16.8C8.5 17.8 9.5 18.5 11 18.5' stroke='%230f172a' stroke-width='1.25'/%3E%3C/g%3E%3C/svg%3E")
+    8 11, text;
 }
 
 @theme inline {
@@ -50,11 +50,17 @@ textarea {
   caret-color: var(--accent);
 }
 
-:where(p, h1, h2, h3, h4, li, blockquote, code, pre):not(
+:where(p, span, h1, h2, h3, h4, li, blockquote, code, pre, td, th, dt, dd):not(
     button *,
     a *,
     [role="button"] *,
-    label *
+    [role="tab"] *,
+    label *,
+    .cursor-pointer *,
+    .cursor-zoom-in *,
+    .cursor-zoom-out *,
+    .cursor-default *,
+    .cursor-not-allowed *
   ) {
   cursor: var(--text-cursor);
 }

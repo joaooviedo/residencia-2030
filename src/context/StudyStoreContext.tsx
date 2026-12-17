@@ -20,11 +20,13 @@ import {
 } from "@/lib/fsrs";
 import { createClient } from "@/lib/supabase/client";
 import {
+  deleteQuestion as deleteQuestionInDb,
   fetchStudyData,
   insertFlashcard,
   insertQuestion,
   insertQuestionAttempt,
   seedInitialStudyData,
+  updateQuestion as updateQuestionInDb,
   upsertFlashcardProgress,
 } from "@/lib/supabase/studyRepository";
 import type {
@@ -35,6 +37,7 @@ import type {
   Question,
   QuestionAttempt,
   Topic,
+  UpdateQuestionInput,
 } from "@/types/study";
 
 interface StudyStoreValue {
@@ -60,6 +63,11 @@ interface StudyStoreValue {
   resetQuestionAnswer: (questionId: string) => void;
   reviewFlashcard: (cardId: string, grade: Grade) => void;
   addQuestion: (input: NewQuestionInput) => Promise<Question>;
+  updateQuestion: (
+    questionId: string,
+    input: UpdateQuestionInput
+  ) => Promise<Question>;
+  deleteQuestion: (questionId: string) => Promise<void>;
   addFlashcard: (input: NewFlashcardInput) => Promise<Flashcard>;
 }
 
@@ -312,6 +320,69 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
     [supabase, user]
   );
 
+  const updateQuestion = useCallback(
+    async (
+      questionId: string,
+      input: UpdateQuestionInput
+    ): Promise<Question> => {
+      if (!user) {
+        throw new Error("Você precisa estar autenticado para editar questões.");
+      }
+
+      const topicsById = new Map(topics.map((t) => [t.id, t]));
+      const updated = await updateQuestionInDb(
+        supabase,
+        questionId,
+        input,
+        topicsById
+      );
+
+      setQuestions((prev) =>
+        prev.map((q) => (q.id === questionId ? updated : q))
+      );
+      setAnswers((prev) => {
+        const selected = prev[questionId];
+        if (selected !== undefined && selected >= updated.options.length) {
+          const next = { ...prev };
+          delete next[questionId];
+          return next;
+        }
+        return prev;
+      });
+      return updated;
+    },
+    [supabase, topics, user]
+  );
+
+  const deleteQuestion = useCallback(
+    async (questionId: string): Promise<void> => {
+      if (!user) {
+        throw new Error(
+          "Você precisa estar autenticado para excluir questões."
+        );
+      }
+
+      await deleteQuestionInDb(supabase, questionId);
+
+      setQuestions((prev) => prev.filter((q) => q.id !== questionId));
+      setAnswers((prev) => {
+        if (!(questionId in prev)) return prev;
+        const next = { ...prev };
+        delete next[questionId];
+        return next;
+      });
+      setAttempts((prev) => prev.filter((a) => a.questionId !== questionId));
+      setFlashcards((prev) =>
+        prev.map((fc) =>
+          fc.sourceQuestionId === questionId
+            ? { ...fc, sourceQuestionId: undefined }
+            : fc
+        )
+      );
+    },
+    [supabase, user]
+  );
+
   const addFlashcard = useCallback(
     async (input: NewFlashcardInput): Promise<Flashcard> => {
       if (!user) {
@@ -376,6 +447,8 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
       resetQuestionAnswer,
       reviewFlashcard,
       addQuestion,
+      updateQuestion,
+      deleteQuestion,
       addFlashcard,
     }),
     [
@@ -401,6 +474,8 @@ export function StudyStoreProvider({ children }: { children: ReactNode }) {
       resetQuestionAnswer,
       reviewFlashcard,
       addQuestion,
+      updateQuestion,
+      deleteQuestion,
       addFlashcard,
     ]
   );

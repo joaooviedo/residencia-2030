@@ -9,14 +9,17 @@ import {
   CheckCircle2,
   Database,
   Loader2,
+  Pencil,
   Plus,
   RotateCcw,
   SlidersHorizontal,
   Target,
+  Trash2,
   X,
   XCircle,
 } from "lucide-react";
 import { AreaBadge, TagBadge } from "@/components/Badges";
+import { EditQuestionModal } from "@/components/EditQuestionModal";
 import { useStudyStore } from "@/context/StudyStoreContext";
 import { getNeverCorrectQuestionIds } from "@/lib/analytics";
 import {
@@ -75,6 +78,7 @@ function QuestionBankContent() {
   const {
     topics,
     questions,
+    flashcards,
     answers,
     attempts,
     isLoading,
@@ -84,6 +88,8 @@ function QuestionBankContent() {
     seedSampleData,
     answerQuestion,
     resetQuestionAnswer,
+    updateQuestion,
+    deleteQuestion,
   } = useStudyStore();
 
   const initialArea = parseAreaParam(searchParams.get("area"));
@@ -134,6 +140,30 @@ function QuestionBankContent() {
   const [answeredInViewIds, setAnsweredInViewIds] = useState<Set<string>>(
     () => new Set()
   );
+  const [editingQuestionId, setEditingQuestionId] = useState<string | null>(
+    null
+  );
+
+  const editingQuestion = useMemo(
+    () =>
+      editingQuestionId
+        ? (questions.find((q) => q.id === editingQuestionId) ?? null)
+        : null,
+    [editingQuestionId, questions]
+  );
+
+  const linkedFlashcardsCountByQuestionId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const fc of flashcards) {
+      if (fc.sourceQuestionId) {
+        map.set(
+          fc.sourceQuestionId,
+          (map.get(fc.sourceQuestionId) ?? 0) + 1
+        );
+      }
+    }
+    return map;
+  }, [flashcards]);
 
   const topicsById = useMemo(
     () => new Map(topics.map((topic) => [topic.id, topic])),
@@ -780,14 +810,29 @@ function QuestionBankContent() {
               key={question.id}
               question={question}
               displayNumber={index + 1}
+              linkedFlashcardsCount={
+                linkedFlashcardsCountByQuestionId.get(question.id) ?? 0
+              }
               selectedOption={answers[question.id]}
               onSelectOption={(optIndex) =>
                 handleSelectOption(question.id, optIndex)
               }
               onReset={() => resetQuestionAnswer(question.id)}
+              onEdit={() => setEditingQuestionId(question.id)}
+              onDelete={() => deleteQuestion(question.id)}
             />
           ))}
         </div>
+      )}
+
+      {editingQuestion && (
+        <EditQuestionModal
+          key={editingQuestion.id}
+          question={editingQuestion}
+          topics={topics}
+          onClose={() => setEditingQuestionId(null)}
+          onSave={updateQuestion}
+        />
       )}
     </section>
   );
@@ -796,18 +841,43 @@ function QuestionBankContent() {
 function QuestionCard({
   question,
   displayNumber,
+  linkedFlashcardsCount,
   selectedOption,
   onSelectOption,
   onReset,
+  onEdit,
+  onDelete,
 }: {
   question: Question;
   displayNumber: number;
+  linkedFlashcardsCount: number;
   selectedOption: number | undefined;
   onSelectOption: (index: number) => void;
   onReset: () => void;
+  onEdit: () => void;
+  onDelete: () => Promise<void>;
 }) {
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
   const isAnswered = selectedOption !== undefined;
   const isCorrect = isAnswered && selectedOption === question.correctIndex;
+
+  const handleConfirmDelete = async () => {
+    setDeleteError(null);
+    setIsDeleting(true);
+    try {
+      await onDelete();
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível excluir a questão."
+      );
+      setIsDeleting(false);
+    }
+  };
 
   const metaParts = [
     question.banca,
@@ -855,8 +925,92 @@ function QuestionCard({
             </span>
           ))}
           <TagBadge tag={question.tag} />
+          <div className="ml-0.5 flex items-center gap-0.5 border-l border-slate-200/80 pl-1.5">
+            <button
+              id={`btn-edit-question-${question.id}`}
+              type="button"
+              onClick={onEdit}
+              title="Editar questão"
+              aria-label="Editar questão"
+              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-teal-50 hover:text-teal-700"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+            <button
+              id={`btn-delete-question-${question.id}`}
+              type="button"
+              onClick={() => {
+                setDeleteError(null);
+                setIsConfirmingDelete((prev) => !prev);
+              }}
+              title="Excluir questão"
+              aria-label="Excluir questão"
+              aria-expanded={isConfirmingDelete}
+              className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors ${
+                isConfirmingDelete
+                  ? "bg-rose-50 text-rose-600"
+                  : "text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+              }`}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </div>
+
+      {/* Inline Delete Confirmation */}
+      {isConfirmingDelete && (
+        <div className="animate-fade-in mt-3.5 flex flex-col gap-2.5 rounded-xl border border-rose-200 bg-rose-50/85 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="text-xs text-rose-950">
+            <p className="font-semibold">
+              Excluir esta questão permanentemente?
+            </p>
+            <p className="mt-0.5 text-rose-800">
+              Essa ação remove a questão do banco compartilhado
+              {linkedFlashcardsCount > 0
+                ? ` (${linkedFlashcardsCount} ${linkedFlashcardsCount === 1 ? "flashcard vinculado será mantido" : "flashcards vinculados serão mantidos"} sem vínculo).`
+                : "."}
+            </p>
+            {deleteError && (
+              <p role="alert" className="mt-1.5 font-medium text-rose-700">
+                {deleteError}
+              </p>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              disabled={isDeleting}
+              onClick={() => {
+                setIsConfirmingDelete(false);
+                setDeleteError(null);
+              }}
+              className="cursor-pointer rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={isDeleting}
+              onClick={() => void handleConfirmDelete()}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-65"
+            >
+              {isDeleting ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Excluindo...</span>
+                </>
+              ) : (
+                <>
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Confirmar exclusão</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Statement */}
       <p className="mt-4 text-[15px] leading-relaxed text-slate-800 sm:text-base">

@@ -76,6 +76,8 @@ export interface NewQuestionInput {
   extraTags?: string[];
 }
 
+export type UpdateQuestionInput = NewQuestionInput;
+
 export interface NewFlashcardInput {
   area: GrandeArea;
   tag: KnowledgeTag;

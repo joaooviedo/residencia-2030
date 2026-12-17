@@ -18,6 +18,7 @@ import {
   type QuestionAttempt,
   type QuestionOptions,
   type Topic,
+  type UpdateQuestionInput,
 } from "@/types/study";
 
 interface TopicRow {
@@ -446,6 +447,129 @@ export async function insertQuestion(
   }
 
   return mapQuestionRow(initialRes.data as QuestionRow);
+}
+
+export async function updateQuestion(
+  supabase: SupabaseClient,
+  questionId: string,
+  input: UpdateQuestionInput,
+  topicsById?: Map<string, Topic>
+): Promise<Question> {
+  const cleanedExtraTags = (input.extraTags ?? [])
+    .map((tag) => tag.trim())
+    .filter((tag) => tag.length > 0);
+  const normalizedQuestionNumber = normalizeQuestionNumber(input.questionNumber);
+
+  const basePayload = {
+    grande_area: input.area,
+    especialidade: input.specialty?.trim() || null,
+    topic_id: input.topicId || null,
+    subtema: input.subtema?.trim() || null,
+    banca: input.banca?.trim() || null,
+    ano: input.ano ?? null,
+    enunciado: input.statement.trim(),
+    alternativas: input.options.map((opt) => opt.trim()),
+    correta_index: input.correctIndex,
+    explicacao: input.explanation?.trim() || null,
+    tag: input.tag,
+    tags_extras: cleanedExtraTags.length > 0 ? cleanedExtraTags : [],
+  };
+
+  const initialRes = await supabase
+    .from("questions")
+    .update({
+      ...basePayload,
+      numero_questao: normalizedQuestionNumber ?? null,
+    })
+    .eq("id", questionId)
+    .select(QUESTION_SELECT_COLUMNS)
+    .maybeSingle();
+
+  if (isMissingQuestionNumberColumnError(initialRes.error)) {
+    if (normalizedQuestionNumber) {
+      throw new Error(
+        "A coluna numero_questao ainda não foi criada na tabela public.questions no Supabase. Execute: ALTER TABLE public.questions ADD COLUMN IF NOT EXISTS numero_questao text;"
+      );
+    }
+
+    const legacyRes = await supabase
+      .from("questions")
+      .update(basePayload)
+      .eq("id", questionId)
+      .select(QUESTION_SELECT_COLUMNS_LEGACY)
+      .maybeSingle();
+
+    if (legacyRes.error) {
+      throw new Error(`Erro ao atualizar questão: ${legacyRes.error.message}`);
+    }
+    if (!legacyRes.data) {
+      throw new Error(
+        "Não foi possível atualizar a questão. Verifique se existe política de UPDATE para usuários autenticados em public.questions no Supabase."
+      );
+    }
+
+    return mapQuestionRow(legacyRes.data as QuestionRow, topicsById);
+  }
+
+  if (initialRes.error) {
+    throw new Error(`Erro ao atualizar questão: ${initialRes.error.message}`);
+  }
+  if (!initialRes.data) {
+    throw new Error(
+      "Não foi possível atualizar a questão. Verifique se existe política de UPDATE para usuários autenticados em public.questions no Supabase."
+    );
+  }
+
+  return mapQuestionRow(initialRes.data as QuestionRow, topicsById);
+}
+
+export async function deleteQuestion(
+  supabase: SupabaseClient,
+  questionId: string
+): Promise<void> {
+  const firstAttempt = await supabase
+    .from("questions")
+    .delete()
+    .eq("id", questionId)
+    .select("id");
+
+  if (firstAttempt.error && firstAttempt.error.code === "23503") {
+    // Fallback if foreign keys do not use ON DELETE SET NULL / CASCADE
+    await supabase
+      .from("flashcards")
+      .update({ source_question_id: null })
+      .eq("source_question_id", questionId);
+    await supabase
+      .from("question_attempts")
+      .delete()
+      .eq("question_id", questionId);
+
+    const retryAttempt = await supabase
+      .from("questions")
+      .delete()
+      .eq("id", questionId)
+      .select("id");
+
+    if (retryAttempt.error) {
+      throw new Error(`Erro ao excluir questão: ${retryAttempt.error.message}`);
+    }
+    if (!retryAttempt.data || retryAttempt.data.length === 0) {
+      throw new Error(
+        "Não foi possível excluir a questão. Verifique se existe política de DELETE para usuários autenticados em public.questions no Supabase."
+      );
+    }
+    return;
+  }
+
+  if (firstAttempt.error) {
+    throw new Error(`Erro ao excluir questão: ${firstAttempt.error.message}`);
+  }
+
+  if (!firstAttempt.data || firstAttempt.data.length === 0) {
+    throw new Error(
+      "Não foi possível excluir a questão. Verifique se existe política de DELETE para usuários autenticados em public.questions no Supabase."
+    );
+  }
 }
 
 export async function insertFlashcard(
